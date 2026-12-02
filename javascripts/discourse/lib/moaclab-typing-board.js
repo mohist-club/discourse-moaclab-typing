@@ -9,6 +9,13 @@ export function avatarUrl(template, size = 48) {
   return template ? String(template).replace("{size}", String(size)) : "";
 }
 
+// The trend shows the duration the user last ran, so a first 15 s run is
+// visible straight away instead of an empty 30 s chart.
+export function preferredDuration(recentRuns, fallback = 30) {
+  const latest = (recentRuns || [])[0];
+  return latest && STATS_DURATIONS.includes(latest.duration) ? latest.duration : fallback;
+}
+
 // 15140 seconds -> { hours: 4, minutes: 12 }
 export function splitDuration(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
@@ -74,7 +81,7 @@ export function resultNote({ enabled, loggedIn, config, response, failed }) {
   if (!loggedIn) return { kind: "guest" };
   if (failed) return { kind: "failed" };
   if (!response) return { kind: "saving" };
-  if (response.ranked) return { kind: "ranked" };
+  if (response.ranked) return { kind: response.rank == null ? "unlisted" : "ranked" };
   if (!rankedConfig(config)) return { kind: "unranked_mode" };
   if (response.flagged) return { kind: "flagged" };
   return { kind: "unranked_accuracy" };

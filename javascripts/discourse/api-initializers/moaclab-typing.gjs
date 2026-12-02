@@ -1,7 +1,7 @@
 import { apiInitializer } from "discourse/lib/api";
 import HSK_WORDS from "../lib/moaclab-typing-words";
 import { completedRowAt, overdriveActive, rollingWindow, speedMilestone, tokenIndexAtOffset, visibleRows } from "../lib/moaclab-typing-layout";
-import { avatarUrl, bestDelta, calendarCells, lastPage, resultNote, splitDuration, STATS_DURATIONS, trendPoints } from "../lib/moaclab-typing-board";
+import { avatarUrl, bestDelta, calendarCells, lastPage, preferredDuration, resultNote, splitDuration, STATS_DURATIONS, trendPoints } from "../lib/moaclab-typing-board";
 
 export default apiInitializer((api) => {
   const NS = "moaclab-typing";
@@ -606,7 +606,9 @@ export default apiInitializer((api) => {
         : response.gap_to_next != null ? t("rank_gap", "%{gap} WPM more passes #%{rank}", { gap: response.gap_to_next, rank: response.rank - 1 }) : "";
       box.innerHTML = `${badge}<a class="${NS}-modal__note-rank" href="/typing/leaderboard"><small>${escape(t("rank_label", "%{duration}s leaderboard", { duration: state.duration }))}</small><strong>${escape(t("rank_value", "#%{rank}", { rank: response.rank }))} ${move}</strong><small>${escape(gap)}</small></a>${statsLink}`;
     } else {
-      const text = note.kind === "unranked_mode"
+      const text = note.kind === "unlisted"
+        ? t("unlisted", "This run is saved. You are not on the leaderboard, so no rank is shown. You can rejoin in My stats.")
+        : note.kind === "unranked_mode"
         ? t("unranked_mode", "Only the full Chinese word list without hard mode is ranked. This run is in your stats.")
         : note.kind === "flagged"
           ? t("flagged", "This run is outside the usual range and is waiting for review.")
@@ -873,7 +875,7 @@ export default apiInitializer((api) => {
     const header = `<header class="${NS}-board__profile">
       <img src="${escape(avatarUrl(user.avatar_template, 96))}" alt="" width="88" height="88">
       <div><div class="${NS}-board__name"><h1>${escape(user.username)}</h1>${rank ? `<span class="${NS}-board__badge">${escape(t("rank_label", "%{duration}s leaderboard", { duration: board.duration }))} · ${escape(t("rank_value", "#%{rank}", { rank: rank.rank }))}</span>` : ""}</div>
-      <p><span><b>${data.totals.runs}</b> ${escape(t("stats_runs", "runs"))}</span><span><b>${escape(t("stats_time", "%{hours} h %{minutes} min", { hours, minutes }))}</b> ${escape(t("stats_total", "total"))}</span><span><b>${escape(t("stats_days", "%{days} days", { days: data.totals.streak_days }))}</b> ${escape(t("stats_streak", "streak"))}</span>${data.totals.average_accuracy != null ? `<span><b>${data.totals.average_accuracy}%</b> ${escape(t("stats_accuracy", "average accuracy"))}</span>` : ""}</p></div>
+      <p><span><b>${data.totals.runs}</b> ${escape(t("stats_runs", "runs"))}</span><span><b>${escape(hours ? t("stats_time", "%{hours} h %{minutes} min", { hours, minutes }) : minutes ? t("stats_minutes", "%{minutes} min", { minutes }) : t("stats_under_minute", "under 1 min"))}</b> ${escape(t("stats_total", "total"))}</span><span><b>${escape(t("stats_days", "%{days} days", { days: data.totals.streak_days }))}</b> ${escape(t("stats_streak", "streak"))}</span>${data.totals.average_accuracy != null ? `<span><b>${data.totals.average_accuracy}%</b> ${escape(t("stats_accuracy", "average accuracy"))}</span>` : ""}</p></div>
       <button type="button" class="${NS}-board__ghost" data-board-privacy aria-pressed="${data.hidden_from_leaderboard}">${escape(data.hidden_from_leaderboard ? t("privacy_rejoin", "Rejoin leaderboard") : t("privacy_leave", "Leave leaderboard"))}</button>
     </header>`;
     if (!data.totals.runs) return `${header}<div class="${NS}-board__empty"><b>${escape(t("stats_empty", "No runs yet."))}</b><a class="${NS}-board__button" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`;
@@ -940,6 +942,15 @@ export default apiInitializer((api) => {
       if (seq !== board.seq || !board.kind) return;
       if (board.kind === "stats") board.recent = append ? [...board.recent, ...data.recent.runs] : data.recent.runs;
       board.data = data;
+      if (board.kind === "stats" && !board.durationChosen) {
+        board.durationChosen = true;
+        const preferred = preferredDuration(data.recent.runs, board.duration);
+        if (preferred !== board.duration) {
+          board.duration = preferred;
+          loadBoard();
+          return;
+        }
+      }
     } catch {
       if (seq !== board.seq) return;
       board.error = true;
@@ -952,6 +963,7 @@ export default apiInitializer((api) => {
     const page = event.target.closest("[data-board-page]");
     if (duration) {
       board.duration = Number(duration.dataset.boardDuration);
+      board.durationChosen = true;
       board.page = 1;
       board.data = null;
       loadBoard();
@@ -985,7 +997,7 @@ export default apiInitializer((api) => {
     const mount = ensureMount();
     if (!mount) return;
     document.body.classList.add(`${NS}-route`);
-    Object.assign(board, { kind, duration: kind === "stats" ? 30 : 60, page: 1, data: null, recent: [], error: false });
+    Object.assign(board, { kind, duration: kind === "stats" ? 30 : 60, durationChosen: false, page: 1, data: null, recent: [], error: false });
     mount.insertAdjacentHTML("beforeend", `<section class="${NS}-board" data-board="${kind}">${tabsHtml(kind)}<div class="${NS}-board__body ${NS}-board__body--${kind}" data-board-body></div></section>`);
     mount.addEventListener("click", onBoardClick);
     loadBoard();

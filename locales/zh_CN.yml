@@ -114,3 +114,6 @@ zh_CN:
     lb_title: "%{duration} 秒排行"
     col_duration: "时长"
     col_wordlist: "词库"
+    unlisted: "成绩已保存。你目前不在排行榜上，所以不显示名次；可以在「我的统计」重新加入。"
+    stats_minutes: "%{minutes} 分钟"
+    stats_under_minute: "不到 1 分钟"
