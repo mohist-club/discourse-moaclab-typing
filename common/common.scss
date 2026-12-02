@@ -829,26 +829,57 @@ body.moaclab-typing-route #main-outlet-wrapper #main-outlet > #moaclab-typing-pa
 }
 
 // --- Practice / My stats / Leaderboard tabs --------------------------------
+// Instagram profile-style tabs. They sit at the same place on all three pages
+// (32px from the top, 888px rule) so switching pages never moves them; on the
+// practice page only the toolbar and card below are centred.
 
 .moaclab-typing-tabs {
+  border-top: 1px solid var(--typing-border, var(--primary-low, #dbdbdb));
   display: flex;
   flex: 0 0 auto;
-  gap: 32px;
+  gap: 60px;
   justify-content: center;
-  margin-top: auto;
+  margin: 0 auto;
+  max-width: 888px;
+  width: 100%;
+}
+
+.moaclab-typing-modal > .moaclab-typing-tabs {
+  margin-top: 8px;
 }
 
 .moaclab-typing-tabs a {
+  align-items: center;
   border-top: 1px solid transparent;
   color: var(--typing-subtle, var(--primary-medium, #737373));
-  font: 600 13px/1 var(--typing-ui-font, inherit);
-  letter-spacing: .04em;
-  padding: 10px 0;
+  display: inline-flex;
+  font: 600 12px/1 var(--typing-ui-font, inherit);
+  gap: 6px;
+  height: 52px;
+  letter-spacing: .08em;
+  margin-top: -1px;
   text-decoration: none;
+  text-transform: uppercase;
+}
+
+// The practice view resets letter-spacing on every descendant; keep the tab
+// labels identical on all three pages.
+.moaclab-typing-tabs a span {
+  letter-spacing: inherit;
+}
+
+.moaclab-typing-tabs a svg {
+  flex: 0 0 auto;
+  height: 12px;
+  width: 12px;
 }
 
 .moaclab-typing-tabs a[aria-current="page"] {
   border-top-color: var(--typing-ink, var(--primary, #262626));
+  color: var(--typing-ink, var(--primary, #262626));
+}
+
+.moaclab-typing-tabs a:hover {
   color: var(--typing-ink, var(--primary, #262626));
 }
 
@@ -858,7 +889,7 @@ body.moaclab-typing-route #main-outlet-wrapper #main-outlet > #moaclab-typing-pa
 }
 
 .moaclab-typing-tabs + .moaclab-typing-modal__controls {
-  margin-top: 0;
+  margin-top: auto;
 }
 
 // --- rank note in the result card -------------------------------------------

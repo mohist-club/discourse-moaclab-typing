@@ -55,6 +55,9 @@ export default apiInitializer((api) => {
     bump: '<path d="M4 15c3-8 5 4 8-4s5 4 8-4"/>',
     wave: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
     space: '<path d="M5 8v8h14V8M8 13h8"/>',
+    keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
+    chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+    trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
   };
   const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${iconPaths[name] || iconPaths.spark}</svg>`;
   const craftPairs = [
@@ -852,8 +855,8 @@ export default apiInitializer((api) => {
 
   function tabsHtml(active) {
     if (!statsEnabled()) return "";
-    const tabs = [["practice", "/typing", t("tab_practice", "Practice")], ["stats", "/typing/stats", t("tab_stats", "My stats")], ["leaderboard", "/typing/leaderboard", t("tab_leaderboard", "Leaderboard")]];
-    return `<nav class="${NS}-tabs" aria-label="${escape(t("open", "Typing"))}">${tabs.map(([id, href, label]) => `<a href="${href}"${id === active ? ' aria-current="page"' : ""}>${escape(label)}</a>`).join("")}</nav>`;
+    const tabs = [["practice", "/typing", "keyboard", t("tab_practice", "Practice")], ["stats", "/typing/stats", "chart", t("tab_stats", "My stats")], ["leaderboard", "/typing/leaderboard", "trophy", t("tab_leaderboard", "Leaderboard")]];
+    return `<nav class="${NS}-tabs" aria-label="${escape(t("open", "Typing"))}">${tabs.map(([id, href, iconName, label]) => `<a href="${href}"${id === active ? ' aria-current="page"' : ""}>${icon(iconName)}<span>${escape(label)}</span></a>`).join("")}</nav>`;
   }
 
   function segmentHtml(active) {
