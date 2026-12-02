@@ -828,6 +828,421 @@ body.moaclab-typing-route #main-outlet-wrapper #main-outlet > #moaclab-typing-pa
 
 }
 
+// --- Practice / My stats / Leaderboard tabs --------------------------------
+
+.moaclab-typing-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 32px;
+  justify-content: center;
+  margin-top: auto;
+}
+
+.moaclab-typing-tabs a {
+  border-top: 1px solid transparent;
+  color: var(--typing-subtle, var(--primary-medium, #737373));
+  font: 600 13px/1 var(--typing-ui-font, inherit);
+  letter-spacing: .04em;
+  padding: 10px 0;
+  text-decoration: none;
+}
+
+.moaclab-typing-tabs a[aria-current="page"] {
+  border-top-color: var(--typing-ink, var(--primary, #262626));
+  color: var(--typing-ink, var(--primary, #262626));
+}
+
+.moaclab-typing-tabs a:focus-visible {
+  outline: 2px solid var(--typing-accent, var(--tertiary));
+  outline-offset: 2px;
+}
+
+.moaclab-typing-tabs + .moaclab-typing-modal__controls {
+  margin-top: 0;
+}
+
+// --- rank note in the result card -------------------------------------------
+
+.moaclab-typing-modal__result-note {
+  background: var(--typing-soft);
+  border-radius: 14px;
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+  justify-items: center;
+  margin: -6px 0 18px;
+  padding: 14px 16px;
+}
+
+.moaclab-typing-modal__result-note[hidden] { display: none; }
+.moaclab-typing-modal__result-note > span { color: var(--typing-muted); line-height: 1.5; }
+.moaclab-typing-modal__result-note > b { font-size: 14px; font-weight: 650; }
+
+.moaclab-typing-modal__result-note em {
+  background: color-mix(in srgb, var(--typing-accent) 12%, var(--secondary, #fff));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--typing-accent) 60%, var(--typing-ink));
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  padding: 4px 10px;
+}
+
+.moaclab-typing-modal__note-rank {
+  color: var(--typing-ink);
+  display: grid;
+  gap: 3px;
+  text-decoration: none;
+}
+
+.moaclab-typing-modal__note-rank small { color: var(--typing-muted); font-size: 12px; }
+.moaclab-typing-modal__note-rank strong { font-size: 20px; font-weight: 700; }
+.moaclab-typing-modal__note-rank i { color: var(--success, #1a7f37); font-size: 13px; font-style: normal; font-weight: 600; }
+.moaclab-typing-modal__note-actions { align-items: center; display: flex; gap: 14px; }
+.moaclab-typing-modal__note-link { color: var(--typing-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+.moaclab-typing-modal__note-button,
+.moaclab-typing-board__button {
+  align-items: center;
+  background: var(--typing-ink);
+  border-radius: 10px;
+  color: var(--secondary, #fff);
+  display: inline-flex;
+  font-weight: 600;
+  min-height: 40px;
+  padding: 0 16px;
+  text-decoration: none;
+}
+
+// --- stats and leaderboard pages --------------------------------------------
+
+.moaclab-typing-board {
+  --typing-ui-font: var(--font-family, system-ui, sans-serif);
+  --typing-accent: var(--tertiary, #0095f6);
+  --typing-ink: var(--primary, #262626);
+  --typing-muted: color-mix(in srgb, var(--typing-ink) 68%, var(--secondary, #fff));
+  --typing-subtle: color-mix(in srgb, var(--typing-ink) 55%, var(--secondary, #fff));
+  --typing-line: color-mix(in srgb, var(--typing-ink) 10%, transparent);
+  --typing-border: var(--primary-low, color-mix(in srgb, var(--typing-ink) 16%, var(--secondary, #fff)));
+  --typing-soft: var(--primary-very-low, color-mix(in srgb, var(--typing-ink) 4%, var(--secondary, #fff)));
+  box-sizing: border-box;
+  color: var(--typing-ink);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--typing-ui-font);
+  gap: 24px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+  width: 100%;
+}
+
+.moaclab-typing-board *,
+.moaclab-typing-board *::before,
+.moaclab-typing-board *::after { box-sizing: border-box; }
+
+.moaclab-typing-board .moaclab-typing-tabs { margin-top: 0; }
+
+.moaclab-typing-board__body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.moaclab-typing-board__body--stats { max-width: 888px; }
+.moaclab-typing-board__body--leaderboard { max-width: 1120px; }
+
+.moaclab-typing-board h1 { font-size: 22px; font-weight: 600; margin: 0; }
+.moaclab-typing-board h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.moaclab-typing-board button { font: inherit; }
+.moaclab-typing-board__muted { color: var(--typing-muted); font-size: 12px; line-height: 1.6; margin: 0; }
+.moaclab-typing-board__foot { color: var(--typing-muted); font-size: 12px; margin: 0; text-align: center; }
+
+.moaclab-typing-board__empty {
+  align-items: center;
+  border: 1px solid var(--typing-border);
+  border-radius: 16px;
+  color: var(--typing-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.moaclab-typing-board__empty b { color: var(--typing-ink); font-size: 15px; font-weight: 600; }
+
+.moaclab-typing-board__ghost {
+  align-items: center;
+  background: var(--secondary, #fff);
+  border: 1px solid var(--typing-border);
+  border-radius: 10px;
+  color: var(--typing-ink);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 600;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  text-decoration: none;
+}
+
+.moaclab-typing-board__profile {
+  align-items: center;
+  display: flex;
+  gap: 24px;
+}
+
+.moaclab-typing-board__profile img { border-radius: 50%; flex: 0 0 88px; height: 88px; width: 88px; }
+.moaclab-typing-board__profile > div { display: grid; flex: 1 1 auto; gap: 10px; min-width: 0; }
+.moaclab-typing-board__profile p { display: flex; flex-wrap: wrap; font-size: 14px; gap: 8px 28px; margin: 0; }
+.moaclab-typing-board__profile b { font-weight: 600; }
+.moaclab-typing-board__name { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
+
+.moaclab-typing-board__badge {
+  background: color-mix(in srgb, var(--typing-accent) 12%, var(--secondary, #fff));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--typing-accent) 60%, var(--typing-ink));
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+}
+
+.moaclab-typing-board__body > section { display: flex; flex-direction: column; gap: 12px; }
+
+.moaclab-typing-board__tiles {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.moaclab-typing-board__tile {
+  border: 1px solid var(--typing-border);
+  border-radius: 14px;
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+}
+
+.moaclab-typing-board__tile > span { color: var(--typing-muted); font-size: 12px; }
+.moaclab-typing-board__tile strong { font-size: 26px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.moaclab-typing-board__tile small { color: var(--typing-muted); font-size: 12px; font-weight: 500; }
+
+.moaclab-typing-board__card {
+  border: 1px solid var(--typing-border);
+  border-radius: 16px;
+  padding: 20px 24px;
+}
+
+.moaclab-typing-board__card-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.moaclab-typing-board__card-head > div:not(.moaclab-typing-board__segmented) { display: grid; gap: 4px; }
+.moaclab-typing-board__card-head span { color: var(--typing-muted); font-size: 12px; }
+
+.moaclab-typing-board__segmented {
+  border: 1px solid var(--typing-line);
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+}
+
+.moaclab-typing-board__segmented button {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--typing-subtle);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 11px;
+}
+
+.moaclab-typing-board__segmented button.is-active { background: var(--typing-soft); color: var(--typing-ink); }
+
+.moaclab-typing-board__grid line { stroke: var(--typing-line); }
+.moaclab-typing-board__grid text { fill: var(--typing-muted); font-size: 11px; }
+.moaclab-typing-board__area { fill: color-mix(in srgb, var(--typing-accent) 12%, transparent); stroke: none; }
+.moaclab-typing-board__line { fill: none; stroke: var(--typing-accent); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+.moaclab-typing-board__dot { fill: var(--secondary, #fff); stroke: var(--typing-accent); stroke-width: 2.5; }
+
+.moaclab-typing-board__calendar {
+  display: grid;
+  gap: 4px;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(26, minmax(0, 1fr));
+  grid-template-rows: repeat(7, 18px);
+}
+
+.moaclab-typing-board__calendar i,
+.moaclab-typing-board__legend i {
+  border-radius: 4px;
+  display: block;
+}
+
+.moaclab-typing-board__legend { align-items: center; display: inline-flex; gap: 6px; }
+.moaclab-typing-board__legend i { height: 12px; width: 12px; }
+
+.moaclab-typing-board [data-level="-1"] { background: transparent; }
+.moaclab-typing-board [data-level="0"] { background: var(--typing-line); }
+.moaclab-typing-board [data-level="1"] { background: color-mix(in srgb, var(--typing-accent) 22%, var(--secondary, #fff)); }
+.moaclab-typing-board [data-level="2"] { background: color-mix(in srgb, var(--typing-accent) 45%, var(--secondary, #fff)); }
+.moaclab-typing-board [data-level="3"] { background: color-mix(in srgb, var(--typing-accent) 75%, var(--secondary, #fff)); }
+.moaclab-typing-board [data-level="4"] { background: color-mix(in srgb, var(--typing-accent) 85%, var(--typing-ink)); }
+
+.moaclab-typing-board__card--table { padding: 0; overflow: hidden; }
+.moaclab-typing-board__card--table .moaclab-typing-board__card-head { padding: 18px 24px; }
+
+.moaclab-typing-board table {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+
+.moaclab-typing-board th { color: var(--typing-muted); font-weight: 500; padding: 10px 12px; text-align: left; }
+.moaclab-typing-board td { border-top: 1px solid var(--typing-line); padding: 12px; }
+.moaclab-typing-board th:first-child,
+.moaclab-typing-board td:first-child { padding-left: 24px; }
+.moaclab-typing-board th:last-child,
+.moaclab-typing-board td:last-child { padding-right: 24px; }
+.moaclab-typing-board .is-num { font-variant-numeric: tabular-nums; text-align: right; }
+.moaclab-typing-board .is-muted { color: var(--typing-muted); }
+.moaclab-typing-board td b { font-weight: 600; }
+
+.moaclab-typing-board__more {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--typing-line);
+  color: var(--typing-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+  width: 100%;
+}
+
+.moaclab-typing-board__layout {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+}
+
+.moaclab-typing-board__aside { display: flex; flex: 0 0 220px; flex-direction: column; gap: 16px; }
+.moaclab-typing-board__main { display: flex; flex: 999 1 560px; flex-direction: column; gap: 14px; min-width: 0; }
+.moaclab-typing-board__main h1 { font-size: 32px; font-weight: 700; }
+
+.moaclab-typing-board__picker {
+  border: 1px solid var(--typing-line);
+  border-radius: 14px;
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+}
+
+.moaclab-typing-board__picker button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--typing-subtle);
+  cursor: pointer;
+  display: flex;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.moaclab-typing-board__picker svg { height: 16px; width: 16px; }
+.moaclab-typing-board__picker button.is-active { background: var(--typing-line); color: var(--typing-ink); }
+
+.moaclab-typing-board__me {
+  background: var(--typing-soft);
+  border-radius: 14px;
+  display: grid;
+  font-size: 12px;
+  gap: 6px;
+  padding: 14px 16px;
+}
+
+.moaclab-typing-board__me > span { color: var(--typing-muted); }
+.moaclab-typing-board__me strong { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 700; }
+
+.moaclab-typing-board__meta {
+  align-items: center;
+  border-top: 1px solid var(--typing-line);
+  color: var(--typing-muted);
+  display: flex;
+  font-size: 12px;
+  gap: 12px;
+  justify-content: space-between;
+  padding-top: 14px;
+}
+
+.moaclab-typing-board__pager { align-items: center; display: flex; gap: 6px; }
+
+.moaclab-typing-board__pager button,
+.moaclab-typing-board__pager span {
+  align-items: center;
+  background: var(--typing-soft);
+  border: 0;
+  border-radius: 10px;
+  color: var(--typing-ink);
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 600;
+  height: 36px;
+  justify-content: center;
+  min-width: 40px;
+  padding: 0 12px;
+}
+
+.moaclab-typing-board__pager button { cursor: pointer; font-size: 18px; }
+.moaclab-typing-board__pager button:disabled { cursor: default; opacity: .4; }
+
+.moaclab-typing-board__ranking { border-collapse: separate; border-spacing: 0 4px; font-size: 14px; }
+.moaclab-typing-board__ranking td { border-top: 0; padding: 10px 12px; }
+.moaclab-typing-board__ranking tbody tr:nth-child(odd) td { background: var(--typing-soft); }
+.moaclab-typing-board__ranking tbody tr.is-me td { background: color-mix(in srgb, var(--typing-accent) 10%, var(--secondary, #fff)); }
+.moaclab-typing-board__ranking td:first-child { border-radius: 10px 0 0 10px; padding-left: 16px; }
+.moaclab-typing-board__ranking td:last-child { border-radius: 0 10px 10px 0; padding-right: 16px; }
+.moaclab-typing-board__ranking .is-rank { font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; width: 56px; }
+.moaclab-typing-board__user { align-items: center; display: flex; gap: 10px; }
+.moaclab-typing-board__user img { border-radius: 50%; flex: 0 0 28px; height: 28px; width: 28px; }
+
+.moaclab-typing-board__user em {
+  background: color-mix(in srgb, var(--typing-accent) 12%, var(--secondary, #fff));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--typing-accent) 60%, var(--typing-ink));
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  padding: 3px 8px;
+}
+
+.moaclab-typing-board__when { display: inline-grid; gap: 2px; justify-items: end; }
+.moaclab-typing-board__when small { color: var(--typing-muted); font-size: 11px; }
+
+.moaclab-typing-board__picker button:focus-visible,
+.moaclab-typing-board__segmented button:focus-visible,
+.moaclab-typing-board__pager button:focus-visible,
+.moaclab-typing-board__ghost:focus-visible,
+.moaclab-typing-board__more:focus-visible {
+  outline: 2px solid var(--typing-accent);
+  outline-offset: 2px;
+}
+
 @media (max-height: 540px) {
   .moaclab-typing-modal__stage { padding-block: 8px; }
   .moaclab-typing-modal__text { margin-top: 8px; }

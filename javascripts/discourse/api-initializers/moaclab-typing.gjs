@@ -1,6 +1,7 @@
 import { apiInitializer } from "discourse/lib/api";
 import HSK_WORDS from "../lib/moaclab-typing-words";
 import { completedRowAt, overdriveActive, rollingWindow, speedMilestone, tokenIndexAtOffset, visibleRows } from "../lib/moaclab-typing-layout";
+import { avatarUrl, bestDelta, calendarCells, lastPage, resultNote, splitDuration, STATS_DURATIONS, trendPoints } from "../lib/moaclab-typing-board";
 
 export default apiInitializer((api) => {
   const NS = "moaclab-typing";
@@ -8,16 +9,38 @@ export default apiInitializer((api) => {
   const modalId = `${NS}-modal`;
   const themeSettings = typeof settings !== "undefined" ? settings : {};
   const setting = (name, fallback) => themeSettings[name] ?? fallback;
-  const t = (key, fallback) => {
+  const interpolate = (text, vars) => String(text ?? "").replace(/%\{(\w+)\}/g, (match, name) => (vars && name in vars ? String(vars[name]) : match));
+  const t = (key, fallback, vars) => {
     try {
       // Theme translations live under theme_translations.<theme id>; themePrefix
       // (injected by Discourse into theme modules) builds that path.
       const path = typeof themePrefix === "function" ? themePrefix(`${I18N_NS}.${key}`) : `${I18N_NS}.${key}`;
-      return I18n.t(path, { defaultValue: fallback });
+      return interpolate(I18n.t(path, { defaultValue: interpolate(fallback, vars), ...vars }), vars);
     } catch {
-      return fallback;
+      return interpolate(fallback, vars);
     }
   };
+  // Stats and leaderboards need the discourse-moaclab-tools endpoints; without
+  // them (setting off or older plugin) the component keeps its local-only mode.
+  const siteSettings = api.container?.lookup?.("service:site-settings");
+  const statsEnabled = () => Boolean(siteSettings?.moaclab_typing_stats_enabled);
+  const currentUser = () => api.getCurrentUser?.() || null;
+  async function request(method, url, body) {
+    const response = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(json.error || String(response.status)), { status: response.status });
+    return json;
+  }
   const reducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const comboMilestones = [10, 25, 50, 100, 150, 200, 300, 400, 500];
   const escape = (value) => String(value || "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -76,7 +99,7 @@ export default apiInitializer((api) => {
   };
   const effectIds = ["pinyinBump", "awesomenessBoost", "spaceFeedback"];
   const enabledEffectCount = () => effectIds.filter((id) => Boolean(state.effects[id])).length;
-  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false };
+  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, runBestStreak: 0, tokenPromise: null, runSeq: 0 };
   let routeObserver = null;
   let reconcileFrame = null;
   let layoutObserver = null;
@@ -493,6 +516,9 @@ export default apiInitializer((api) => {
     state.cadence = 0;
     state.mistakeTokens.clear();
     state.celebratedRows.clear();
+    state.runBestStreak = 0;
+    state.tokenPromise = null;
+    state.runSeq += 1;
     renderText();
     renderStats();
     const root = document.getElementById(modalId);
@@ -526,12 +552,76 @@ export default apiInitializer((api) => {
     requestAnimationFrame(() => { result.dataset.open = "true"; });
     root.querySelectorAll("[data-restart-label]").forEach((label) => { label.textContent = t("next", "Next run"); });
     result.querySelector("[data-result-restart]")?.focus();
+    submitRun();
+  }
+
+  // --- saving runs ---------------------------------------------------------
+
+  const runConfig = () => ({ group: state.group, language: state.language, hard: state.hard });
+
+  async function submitRun() {
+    const seq = state.runSeq;
+    const context = { enabled: statsEnabled(), loggedIn: Boolean(currentUser()), config: runConfig() };
+    renderResultNote(resultNote(context));
+    if (!context.enabled || !context.loggedIn) return;
+    try {
+      const token = await state.tokenPromise;
+      if (!token) throw new Error("token");
+      const response = await request("POST", "/moaclab-typing/runs", {
+        token,
+        duration: state.duration,
+        wordlist: state.group,
+        language: state.language,
+        hard: state.hard,
+        correct_chars: state.correct,
+        keystrokes: state.total,
+        best_streak: state.runBestStreak,
+      });
+      if (seq === state.runSeq) renderResultNote(resultNote({ ...context, response }), response);
+    } catch {
+      if (seq === state.runSeq) renderResultNote({ kind: "failed" });
+    }
+  }
+
+  function renderResultNote(note, response) {
+    const box = document.getElementById(modalId)?.querySelector("[data-result-note]");
+    if (!box) return;
+    box.hidden = note.kind === "none";
+    box.dataset.kind = note.kind;
+    const statsLink = `<a class="${NS}-modal__note-link" href="/typing/stats">${escape(t("tab_stats", "My stats"))}</a>`;
+    if (note.kind === "guest") {
+      box.innerHTML = `<b>${escape(t("guest_title", "Log in to save runs and join the leaderboard"))}</b><span>${escape(t("guest_body", "Your stats and rank are kept with your account."))}</span><span class="${NS}-modal__note-actions"><a class="${NS}-modal__note-button" href="/login">${escape(t("guest_login", "Log in"))}</a><a class="${NS}-modal__note-link" href="/signup">${escape(t("guest_signup", "Sign up"))}</a></span>`;
+    } else if (note.kind === "saving") {
+      box.innerHTML = `<span>${escape(t("saving", "Saving your run…"))}</span>`;
+    } else if (note.kind === "failed") {
+      box.innerHTML = `<span>${escape(t("save_failed", "This run could not be saved. Check your connection and try another run."))}</span>`;
+    } else if (note.kind === "ranked") {
+      const delta = bestDelta(response);
+      const badge = response.best_updated
+        ? `<em>${escape(delta == null ? t("first_best", "First record for this duration") : t("new_best", "New personal best +%{delta}", { delta }))}</em>`
+        : "";
+      const move = response.rank_delta > 0 ? `<i>↑ ${response.rank_delta}</i>` : response.rank_delta == null ? `<i>${escape(t("rank_new", "New"))}</i>` : "";
+      const gap = response.rank === 1
+        ? t("rank_top", "You are first")
+        : response.gap_to_next != null ? t("rank_gap", "%{gap} WPM more passes #%{rank}", { gap: response.gap_to_next, rank: response.rank - 1 }) : "";
+      box.innerHTML = `${badge}<a class="${NS}-modal__note-rank" href="/typing/leaderboard"><small>${escape(t("rank_label", "%{duration}s leaderboard", { duration: state.duration }))}</small><strong>${escape(t("rank_value", "#%{rank}", { rank: response.rank }))} ${move}</strong><small>${escape(gap)}</small></a>${statsLink}`;
+    } else {
+      const text = note.kind === "unranked_mode"
+        ? t("unranked_mode", "Only the full Chinese word list without hard mode is ranked. This run is in your stats.")
+        : note.kind === "flagged"
+          ? t("flagged", "This run is outside the usual range and is waiting for review.")
+          : t("unranked_accuracy", "Accuracy is below the leaderboard minimum. This run is in your stats.");
+      box.innerHTML = `<span>${escape(text)}</span>${statsLink}`;
+    }
   }
 
   function startClock() {
     if (state.running) return;
     state.running = true;
     state.startedAt = Date.now();
+    if (statsEnabled() && currentUser()) {
+      state.tokenPromise = request("POST", "/moaclab-typing/runs/start").then((json) => json.token, () => null);
+    }
     state.timer = setInterval(() => {
       state.elapsed = Date.now() - state.startedAt;
       const idleFor = state.lastInputAt ? performance.now() - state.lastInputAt : 0;
@@ -563,6 +653,7 @@ export default apiInitializer((api) => {
       if (correct) {
         state.correct += 1;
         state.streak += 1;
+        state.runBestStreak = Math.max(state.runBestStreak, state.streak);
         const speedScore = interval ? Math.max(0, Math.min(100, 112 - interval / 4.5)) : 20;
         state.flowPower = Math.min(100, state.flowPower * .72 + speedScore * .28 + (state.streak >= 10 ? 2 : 0));
         if (state.streak > state.bestStreak) {
@@ -621,7 +712,8 @@ export default apiInitializer((api) => {
       // the toolbar and the card chrome, capped to keep the card compact.
       const controls = root.querySelector(`.${NS}-modal__controls`);
       const stage = root.querySelector(`.${NS}-modal__stage`);
-      const chrome = (controls?.offsetHeight || 0) + (stage?.offsetHeight || 0) - text.offsetHeight + 56;
+      const tabs = root.querySelector(`.${NS}-tabs`);
+      const chrome = (tabs ? tabs.offsetHeight + 16 : 0) + (controls?.offsetHeight || 0) + (stage?.offsetHeight || 0) - text.offsetHeight + 56;
       const nextRows = Math.min(maxRows, visibleRows(root.clientHeight - chrome, word?.offsetHeight || 80, parseFloat(style.rowGap) || 0));
       const nextColumns = getColumnCount();
       if (nextColumns === state.columns && nextRows === state.rows) {
@@ -719,7 +811,7 @@ export default apiInitializer((api) => {
     const activeGroup = chineseGroups[state.group] || chineseGroups.random;
     const settingsLabel = escape(t("settings_label", "Typing settings"));
     return `<div class="${NS}-backdrop" data-close></div><section id="${modalId}" class="${NS}-modal" aria-label="${escape(t("title", "Typing Lab"))}">
-      <div class="${NS}-modal__controls"><div class="${NS}-modal__settings" role="toolbar" aria-label="${settingsLabel}">
+      ${tabsHtml("practice")}<div class="${NS}-modal__controls"><div class="${NS}-modal__settings" role="toolbar" aria-label="${settingsLabel}">
       <div class="${NS}-modal__segmented" role="group" aria-label="${escape(t("time_label", "Time"))}">${segments}</div>
       <span class="${NS}-modal__settings-divider" aria-hidden="true"></span>
       <button type="button" class="${NS}-modal__icon-button" data-panel-toggle="mode" data-tooltip="${escape(t("mode_label", "Mode"))}" aria-label="${escape(t("mode_label", "Mode"))}" aria-controls="${modalId}-mode-panel" aria-expanded="false">${icon("shuffle")}<span data-current-group>${escape(t(`group_${state.group}`, activeGroup.label))}</span></button>
@@ -737,8 +829,166 @@ export default apiInitializer((api) => {
       <div class="${NS}-modal__stats"><div class="${NS}-modal__stat"><strong data-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__stat"><strong data-accuracy>100%</strong><span>${escape(t("accuracy", "accuracy"))} · <b data-errors>0</b> ${escape(t("errors", "errors"))}</span></div><div class="${NS}-modal__stat"><strong data-time>30 sec</strong><span>${escape(t("best", "best"))}: <b data-best>${escape(t("no_score", "No score yet"))}</b></span></div>
       <button type="button" class="${NS}-modal__restart" data-start aria-label="${escape(t("restart", "Reset"))}">${icon("restart")}<span>${escape(t("restart", "Reset"))}</span><kbd>Tab ↵</kbd></button></div>
       <p class="${NS}-modal__hint">${escape(t("ready", "Start typing directly"))}</p></div>
-      <div class="${NS}-modal__result" data-result data-open="false" role="dialog" aria-modal="true" aria-labelledby="${modalId}-result-title" hidden><div class="${NS}-modal__result-card">${icon("spark")}<small>${escape(t("finished", "Run complete"))}</small><h3 id="${modalId}-result-title">${escape(t("results_title", "Your result"))}</h3><div class="${NS}-modal__result-score"><strong data-final-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__result-grid"><span><b data-final-accuracy>100%</b><small>${escape(t("accuracy", "accuracy"))}</small></span><span><b data-final-errors>0</b><small>${escape(t("errors_label", "errors"))}</small></span><span><b data-final-best>0 WPM</b><small>${escape(t("result_best", "best"))}</small></span><span><b data-final-streak>×0</b><small>${escape(t("flow_best", "best flow"))}</small></span></div><button type="button" class="${NS}-modal__result-restart" data-start data-result-restart>${icon("restart")}<span data-restart-label>${escape(t("next", "Next run"))}</span><kbd>Enter</kbd></button></div></div>
+      <div class="${NS}-modal__result" data-result data-open="false" role="dialog" aria-modal="true" aria-labelledby="${modalId}-result-title" hidden><div class="${NS}-modal__result-card">${icon("spark")}<small>${escape(t("finished", "Run complete"))}</small><h3 id="${modalId}-result-title">${escape(t("results_title", "Your result"))}</h3><div class="${NS}-modal__result-score"><strong data-final-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__result-grid"><span><b data-final-accuracy>100%</b><small>${escape(t("accuracy", "accuracy"))}</small></span><span><b data-final-errors>0</b><small>${escape(t("errors_label", "errors"))}</small></span><span><b data-final-best>0 WPM</b><small>${escape(t("result_best", "best"))}</small></span><span><b data-final-streak>×0</b><small>${escape(t("flow_best", "best flow"))}</small></span></div><div class="${NS}-modal__result-note" data-result-note hidden></div><button type="button" class="${NS}-modal__result-restart" data-start data-result-restart>${icon("restart")}<span data-restart-label>${escape(t("next", "Next run"))}</span><kbd>Enter</kbd></button></div></div>
     </section>`;
+  }
+
+  // --- stats and leaderboard pages ------------------------------------------
+
+  const boardPaths = { "/typing/stats": "stats", "/typing/leaderboard": "leaderboard" };
+  const boardKindFor = () => boardPaths[window.location.pathname.replace(/\/$/, "")] || null;
+  const board = { kind: null, duration: 30, page: 1, data: null, recent: [], loading: false, error: false, seq: 0 };
+  const uiLocale = () => document.documentElement.lang || "zh-CN";
+  const formatDate = (iso) => new Intl.DateTimeFormat(uiLocale(), { month: "short", day: "numeric" }).format(new Date(iso));
+  const formatTime = (iso) => new Intl.DateTimeFormat(uiLocale(), { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+  const fixed = (value, digits = 2) => Number(value).toFixed(digits);
+  const localToday = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  };
+  const groupLabel = (run) => run.language === "en" ? "English" : t(`group_${run.wordlist}`, (chineseGroups[run.wordlist] || chineseGroups.random).label);
+
+  function tabsHtml(active) {
+    if (!statsEnabled()) return "";
+    const tabs = [["practice", "/typing", t("tab_practice", "Practice")], ["stats", "/typing/stats", t("tab_stats", "My stats")], ["leaderboard", "/typing/leaderboard", t("tab_leaderboard", "Leaderboard")]];
+    return `<nav class="${NS}-tabs" aria-label="${escape(t("open", "Typing"))}">${tabs.map(([id, href, label]) => `<a href="${href}"${id === active ? ' aria-current="page"' : ""}>${escape(label)}</a>`).join("")}</nav>`;
+  }
+
+  function segmentHtml(active) {
+    return `<div class="${NS}-board__segmented" role="group" aria-label="${escape(t("time_label", "Time"))}">${STATS_DURATIONS.map((duration) => `<button type="button" data-board-duration="${duration}" aria-pressed="${duration === active}"${duration === active ? ' class="is-active"' : ""}>${duration}s</button>`).join("")}</div>`;
+  }
+
+  function loginPrompt(title) {
+    return `<div class="${NS}-board__empty"><b>${escape(title)}</b><a class="${NS}-board__button" href="/login">${escape(t("guest_login", "Log in"))}</a></div>`;
+  }
+
+  function statsHtml() {
+    const user = currentUser();
+    if (!user) return loginPrompt(t("stats_login", "Log in to see your typing stats"));
+    if (board.error) return `<div class="${NS}-board__empty"><b>${escape(t("board_error", "Could not load. Try again later."))}</b></div>`;
+    const data = board.data;
+    if (!data) return `<div class="${NS}-board__empty"><span>${escape(t("board_loading", "Loading…"))}</span></div>`;
+    const { hours, minutes } = splitDuration(data.totals.seconds);
+    const rank = data.ranks?.[board.duration];
+    const header = `<header class="${NS}-board__profile">
+      <img src="${escape(avatarUrl(user.avatar_template, 96))}" alt="" width="88" height="88">
+      <div><div class="${NS}-board__name"><h1>${escape(user.username)}</h1>${rank ? `<span class="${NS}-board__badge">${escape(t("rank_label", "%{duration}s leaderboard", { duration: board.duration }))} · ${escape(t("rank_value", "#%{rank}", { rank: rank.rank }))}</span>` : ""}</div>
+      <p><span><b>${data.totals.runs}</b> ${escape(t("stats_runs", "runs"))}</span><span><b>${escape(t("stats_time", "%{hours} h %{minutes} min", { hours, minutes }))}</b> ${escape(t("stats_total", "total"))}</span><span><b>${escape(t("stats_days", "%{days} days", { days: data.totals.streak_days }))}</b> ${escape(t("stats_streak", "streak"))}</span>${data.totals.average_accuracy != null ? `<span><b>${data.totals.average_accuracy}%</b> ${escape(t("stats_accuracy", "average accuracy"))}</span>` : ""}</p></div>
+      <button type="button" class="${NS}-board__ghost" data-board-privacy aria-pressed="${data.hidden_from_leaderboard}">${escape(data.hidden_from_leaderboard ? t("privacy_rejoin", "Rejoin leaderboard") : t("privacy_leave", "Leave leaderboard"))}</button>
+    </header>`;
+    if (!data.totals.runs) return `${header}<div class="${NS}-board__empty"><b>${escape(t("stats_empty", "No runs yet."))}</b><a class="${NS}-board__button" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`;
+    const bests = `<section aria-labelledby="${NS}-bests"><h2 id="${NS}-bests">${escape(t("stats_bests", "Personal bests"))}</h2><div class="${NS}-board__tiles">${STATS_DURATIONS.map((duration) => {
+      const item = data.bests[duration];
+      return `<div class="${NS}-board__tile"><span>${escape(t("seconds_label", "%{duration} s", { duration }))}</span><strong>${item ? fixed(item.wpm) : "—"} <small>WPM</small></strong><span>${item ? `${escape(formatDate(item.created_at))} · ${item.accuracy}%` : escape(t("stats_none", "No run yet"))}</span></div>`;
+    }).join("")}</div></section>`;
+    const points = trendPoints((data.trend.runs || []).map((run) => run.wpm));
+    const average = data.trend.runs?.length ? Math.round(data.trend.runs.reduce((sum, run) => sum + run.wpm, 0) / data.trend.runs.length) : null;
+    const chart = points
+      ? `<svg viewBox="0 0 840 220" width="100%" role="img" aria-label="${escape(t("trend_label", "WPM over the last %{count} runs", { count: data.trend.runs.length }))}"><g class="${NS}-board__grid">${points.ticks.map((tick) => `<line x1="40" x2="840" y1="${tick.y}" y2="${tick.y}"></line><text x="0" y="${tick.y + 4}">${tick.value}</text>`).join("")}</g><polyline class="${NS}-board__area" points="${points.area}"></polyline><polyline class="${NS}-board__line" points="${points.line}"></polyline><circle class="${NS}-board__dot" cx="${points.last.x}" cy="${points.last.y}" r="5"></circle></svg>`
+      : `<p class="${NS}-board__muted">${escape(t("trend_empty", "No runs at this duration yet."))}</p>`;
+    const trend = `<section class="${NS}-board__card" aria-labelledby="${NS}-trend"><div class="${NS}-board__card-head"><div><h2 id="${NS}-trend">${escape(t("trend_title", "Speed · last 30 runs"))}</h2>${average != null ? `<span>${escape(t("trend_average", "%{duration} s · average %{wpm} WPM", { duration: data.trend.duration, wpm: average }))}</span>` : ""}</div>${segmentHtml(board.duration)}</div>${chart}</section>`;
+    const cells = calendarCells(data.calendar, localToday(), 26);
+    const calendar = `<section class="${NS}-board__card" aria-labelledby="${NS}-calendar"><div class="${NS}-board__card-head"><h2 id="${NS}-calendar">${escape(t("calendar_title", "Practice · last 26 weeks"))}</h2><span class="${NS}-board__legend">${escape(t("calendar_less", "Less"))}${[0, 1, 2, 3, 4].map((level) => `<i data-level="${level}"></i>`).join("")}${escape(t("calendar_more", "More"))}</span></div><div class="${NS}-board__calendar">${cells.map((cell) => `<i data-level="${cell.level}" title="${cell.level < 0 ? "" : escape(t("calendar_cell", "%{date}: %{runs} runs", { date: cell.date, runs: cell.runs }))}"></i>`).join("")}</div></section>`;
+    const rows = board.recent.map((run) => `<tr><td>${escape(formatDate(run.created_at))} ${escape(formatTime(run.created_at))}</td><td>${escape(t("seconds_label", "%{duration} s", { duration: run.duration }))}</td><td>${escape(groupLabel(run))}${run.hard ? ` · ${escape(t("hard", "Hard"))}` : ""}</td><td class="is-num"><b>${fixed(run.wpm)}</b></td><td class="is-num">${run.accuracy}%</td><td class="is-num is-muted">${run.errors}</td></tr>`).join("");
+    const recent = `<section class="${NS}-board__card ${NS}-board__card--table" aria-labelledby="${NS}-recent"><div class="${NS}-board__card-head"><h2 id="${NS}-recent">${escape(t("recent_title", "Recent runs"))}</h2><span>${escape(t("recent_note", "Only the full Chinese word list counts on the leaderboard"))}</span></div><table><thead><tr><th scope="col">${escape(t("col_time", "Time"))}</th><th scope="col">${escape(t("col_duration", "Duration"))}</th><th scope="col">${escape(t("col_wordlist", "Word list"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th><th scope="col" class="is-num">${escape(t("errors_label", "errors"))}</th></tr></thead><tbody>${rows}</tbody></table>${data.recent.more ? `<button type="button" class="${NS}-board__more" data-board-more>${escape(t("recent_more", "Show more"))}</button>` : ""}</section>`;
+    return `${header}${bests}${trend}${calendar}${recent}<p class="${NS}-board__foot">${escape(t("stats_foot", "Only logged-in users' runs are saved. You take part in the leaderboard by default and can leave it at any time; your stats stay."))}</p>`;
+  }
+
+  function leaderboardHtml() {
+    const data = board.data;
+    const user = currentUser();
+    const me = data?.me;
+    const meCard = user
+      ? me
+        ? `<div class="${NS}-board__me"><span>${escape(t("lb_me", "Your rank"))}</span><strong>#${me.rank}</strong><span>${fixed(me.wpm)} WPM${me.top_percent ? ` · ${escape(t("lb_top", "top %{percent}%", { percent: me.top_percent }))}` : ""}</span><button type="button" class="${NS}-board__ghost" data-board-page="${me.page}">${escape(t("lb_jump", "Jump to my position"))}</button></div>`
+        : `<div class="${NS}-board__me"><span>${escape(t("lb_me", "Your rank"))}</span><span>${escape(t("lb_unranked", "Not on this leaderboard yet"))}</span><a class="${NS}-board__ghost" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`
+      : `<div class="${NS}-board__me"><span>${escape(t("guest_title", "Log in to save runs and join the leaderboard"))}</span><a class="${NS}-board__button" href="/login">${escape(t("guest_login", "Log in"))}</a></div>`;
+    const aside = `<aside class="${NS}-board__aside"><div class="${NS}-board__picker" role="group" aria-label="${escape(t("time_label", "Time"))}">${STATS_DURATIONS.map((duration) => `<button type="button" data-board-duration="${duration}" aria-pressed="${duration === board.duration}"${duration === board.duration ? ' class="is-active"' : ""}>${icon("clock")}${escape(t("seconds_label", "%{duration} s", { duration }))}</button>`).join("")}</div>${meCard}<p class="${NS}-board__muted">${escape(t("lb_rules", "Full Chinese word list only · best run per user · accuracy at least 90% · logged-in users take part by default and can leave in My stats"))}</p></aside>`;
+    let body;
+    if (board.error) body = `<div class="${NS}-board__empty"><b>${escape(t("board_error", "Could not load. Try again later."))}</b></div>`;
+    else if (!data) body = `<div class="${NS}-board__empty"><span>${escape(t("board_loading", "Loading…"))}</span></div>`;
+    else if (!data.rows.length) body = `<div class="${NS}-board__empty"><b>${escape(t("lb_empty", "Nobody is on this leaderboard yet."))}</b></div>`;
+    else {
+      const rows = data.rows.map((row) => `<tr${me && row.rank === me.rank ? ' class="is-me"' : ""}><td class="is-rank">${row.rank === 1 ? `<span role="img" aria-label="${escape(t("rank_value", "#%{rank}", { rank: 1 }))}">${crown}</span>` : row.rank}</td><td><span class="${NS}-board__user"><img src="${escape(avatarUrl(row.avatar_template, 48))}" alt="" width="28" height="28">${escape(row.username)}${row.title ? `<em>${escape(row.title)}</em>` : ""}</span></td><td class="is-num"><b>${fixed(row.wpm)}</b></td><td class="is-num">${fixed(row.accuracy)}%</td><td class="is-num"><span class="${NS}-board__when">${escape(formatDate(row.achieved_at))}<small>${escape(formatTime(row.achieved_at))}</small></span></td></tr>`).join("");
+      body = `<table class="${NS}-board__ranking"><thead><tr><th scope="col">${escape(t("col_rank", "Rank"))}</th><th scope="col">${escape(t("col_user", "User"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th><th scope="col" class="is-num">${escape(t("col_date", "Date"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    const last = data ? lastPage(data.total, data.page_size) : 1;
+    const pager = `<div class="${NS}-board__pager"><button type="button" data-board-page="1" aria-label="${escape(t("lb_first", "Back to first place"))}"${board.page === 1 ? " disabled" : ""}>${crown}</button><button type="button" data-board-page="${board.page - 1}" aria-label="${escape(t("lb_prev", "Previous page"))}"${board.page === 1 ? " disabled" : ""}>‹</button><span>${escape(t("lb_page", "Page %{page}", { page: board.page }))}</span><button type="button" data-board-page="${board.page + 1}" aria-label="${escape(t("lb_next", "Next page"))}"${board.page >= last ? " disabled" : ""}>›</button></div>`;
+    const updated = data?.updated_at ? t("lb_updated", "Updated every 5 minutes · last at %{time}", { time: formatTime(data.updated_at) }) : "";
+    return `<div class="${NS}-board__layout">${aside}<section class="${NS}-board__main" aria-labelledby="${NS}-lb-title"><h1 id="${NS}-lb-title">${escape(t("lb_title", "%{duration}s leaderboard", { duration: board.duration }))}</h1><div class="${NS}-board__meta"><span>${escape(updated)}</span>${pager}</div>${body}</section></div>`;
+  }
+
+  const crown = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>';
+
+  function renderBoard() {
+    const body = document.querySelector(`.${NS}-board [data-board-body]`);
+    if (!body) return;
+    body.innerHTML = board.kind === "stats" ? statsHtml() : leaderboardHtml();
+  }
+
+  async function loadBoard({ append = false } = {}) {
+    const seq = ++board.seq;
+    board.error = false;
+    if (!append) board.data = null;
+    renderBoard();
+    if (board.kind === "stats" && !currentUser()) return;
+    try {
+      const url = board.kind === "stats"
+        ? `/moaclab-typing/stats?duration=${board.duration}&page=${board.page}`
+        : `/moaclab-typing/leaderboard?duration=${board.duration}&page=${board.page}`;
+      const data = await request("GET", url);
+      if (seq !== board.seq || !board.kind) return;
+      if (board.kind === "stats") board.recent = append ? [...board.recent, ...data.recent.runs] : data.recent.runs;
+      board.data = data;
+    } catch {
+      if (seq !== board.seq) return;
+      board.error = true;
+    }
+    renderBoard();
+  }
+
+  async function onBoardClick(event) {
+    const duration = event.target.closest("[data-board-duration]");
+    const page = event.target.closest("[data-board-page]");
+    if (duration) {
+      board.duration = Number(duration.dataset.boardDuration);
+      board.page = 1;
+      board.data = null;
+      loadBoard();
+    } else if (page && !page.disabled) {
+      board.page = Math.max(1, Number(page.dataset.boardPage));
+      board.data = null;
+      loadBoard();
+    } else if (event.target.closest("[data-board-more]")) {
+      board.page += 1;
+      loadBoard({ append: true });
+    } else if (event.target.closest("[data-board-privacy]") && board.data) {
+      const hide = !board.data.hidden_from_leaderboard;
+      try {
+        const result = await request("PUT", "/moaclab-typing/preferences", { hide_from_leaderboard: hide });
+        board.data = { ...board.data, hidden_from_leaderboard: result.hidden_from_leaderboard, ranks: result.hidden_from_leaderboard ? {} : board.data.ranks };
+        if (!result.hidden_from_leaderboard) {
+          board.page = 1;
+          loadBoard();
+          return;
+        }
+      } catch {
+        board.error = true;
+      }
+      renderBoard();
+    }
+  }
+
+  function openBoard(kind) {
+    if (board.kind === kind && document.querySelector(`.${NS}-board[data-board="${kind}"]`)) return;
+    close();
+    const mount = ensureMount();
+    if (!mount) return;
+    document.body.classList.add(`${NS}-route`);
+    Object.assign(board, { kind, duration: kind === "stats" ? 30 : 60, page: 1, data: null, recent: [], error: false });
+    mount.insertAdjacentHTML("beforeend", `<section class="${NS}-board" data-board="${kind}">${tabsHtml(kind)}<div class="${NS}-board__body ${NS}-board__body--${kind}" data-board-body></div></section>`);
+    mount.addEventListener("click", onBoardClick);
+    loadBoard();
   }
 
   function ensureMount() {
@@ -752,6 +1002,7 @@ export default apiInitializer((api) => {
 
   function open() {
     if (state.open && document.getElementById(modalId)) return true;
+    if (board.kind) close();
     if (state.open) {
       clearInterval(state.timer);
       state.open = false;
@@ -846,6 +1097,8 @@ export default apiInitializer((api) => {
     clearInterval(state.timer);
     cancelAnimationFrame(reconcileFrame);
     state.open = false;
+    board.kind = null;
+    board.seq += 1;
     document.querySelector(`#${NS}-page .${NS}-backdrop`)?.remove();
     document.getElementById(modalId)?.remove();
     document.getElementById(`${NS}-page`)?.remove();
@@ -892,10 +1145,14 @@ export default apiInitializer((api) => {
   }
 
   function syncRoute() {
+    const kind = boardKindFor();
     if (isTypingRoute()) {
       document.body.classList.add(`${NS}-route`);
       syncSidebarSelection(true);
       reconcileTypingRoute();
+    } else if (kind && statsEnabled()) {
+      syncSidebarSelection(true);
+      openBoard(kind);
     } else {
       syncSidebarSelection(false);
       close();
