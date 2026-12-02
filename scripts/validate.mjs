@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { compile } from "sass";
-import { avatarUrl, bestDelta, calendarCells, lastPage, preferredDuration, rankedConfig, resultNote, splitDuration, trendPoints } from "../javascripts/discourse/lib/moaclab-typing-board.js";
+import { avatarUrl, bestDelta, calendarCells, consistency, emptySamples, lastPage, preferredDuration, rankedConfig, rawWpm, resultNote, runChart, sampleIndex, splitDuration, trendPoints } from "../javascripts/discourse/lib/moaclab-typing-board.js";
 import words from "../javascripts/discourse/lib/moaclab-typing-words.js";
 import { completedRowAt, overdriveActive, rollingWindow, speedMilestone, tokenIndexAtOffset, visibleRows, wordWindow } from "../javascripts/discourse/lib/moaclab-typing-layout.js";
 
@@ -71,6 +71,26 @@ assert.equal(bestDelta({ best_updated: true, previous_best: 119, run: { wpm: 128
 assert.equal(bestDelta({ best_updated: true, previous_best: null, run: { wpm: 128 } }), null);
 assert.equal(lastPage(101, 50), 3);
 assert.equal(lastPage(0, 50), 1);
+// Matches the plugin spec: even pace is 100, alternating 5/15 keys is 50.1.
+assert.equal(consistency(Array(30).fill(10)), 100);
+assert.equal(consistency(Array.from({ length: 30 }, (_, i) => (i % 2 ? 15 : 5))), 50.1);
+assert.equal(consistency(Array(30).fill(0)), 0);
+assert.equal(rawWpm(320, 30), 128);
+assert.equal(sampleIndex(0, 30), 0);
+assert.equal(sampleIndex(1999, 30), 1);
+assert.equal(sampleIndex(30050, 30), 29);
+const samples = emptySamples(30);
+assert.equal(samples.keys.length, 30);
+samples.keys.fill(10);
+samples.correct.fill(10);
+samples.errors[8] = 1;
+const chart = runChart(samples);
+assert.equal(chart.wpm.split(" ").length, 30);
+assert.equal(chart.raw.split(" ").length, 30);
+assert.equal(chart.errors.length, 1);
+assert.deepEqual(chart.ticks.map((tick) => tick.value), [150, 75, 0]);
+assert.equal(chart.wpm.split(" ")[0], "30.0,32.0");
+assert.equal(runChart(emptySamples(0)).wpm.split(" ").length, 1);
 
 const about = JSON.parse(await readFile(new URL("../about.json", import.meta.url)));
 assert.equal(about.component, true);

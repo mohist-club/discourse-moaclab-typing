@@ -1,7 +1,7 @@
 import { apiInitializer } from "discourse/lib/api";
 import HSK_WORDS from "../lib/moaclab-typing-words";
 import { completedRowAt, overdriveActive, rollingWindow, speedMilestone, tokenIndexAtOffset, visibleRows } from "../lib/moaclab-typing-layout";
-import { avatarUrl, bestDelta, calendarCells, lastPage, preferredDuration, resultNote, splitDuration, STATS_DURATIONS, trendPoints } from "../lib/moaclab-typing-board";
+import { avatarUrl, bestDelta, calendarCells, consistency, emptySamples, lastPage, preferredDuration, rawWpm, resultNote, runChart, sampleIndex, splitDuration, STATS_DURATIONS, trendPoints } from "../lib/moaclab-typing-board";
 
 export default apiInitializer((api) => {
   const NS = "moaclab-typing";
@@ -102,7 +102,7 @@ export default apiInitializer((api) => {
   };
   const effectIds = ["pinyinBump", "awesomenessBoost", "spaceFeedback"];
   const enabledEffectCount = () => effectIds.filter((id) => Boolean(state.effects[id])).length;
-  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, runBestStreak: 0, tokenPromise: null, runSeq: 0 };
+  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, runBestStreak: 0, tokenPromise: null, runSeq: 0, samples: emptySamples(defaultDuration), focus: false, focusPointer: null };
   let routeObserver = null;
   let reconcileFrame = null;
   let layoutObserver = null;
@@ -466,13 +466,36 @@ export default apiInitializer((api) => {
     }
   }
 
+  const remainingSeconds = () => Math.max(0, state.duration - Math.ceil(state.elapsed / 1000));
+
+  // Focus mode: once typing starts everything but the words, cursor, meter and
+  // countdown fades out (keeping its space, so nothing moves). Moving the
+  // mouse or pressing Esc brings it back; the next key hides it again.
+  function setFocus(active) {
+    state.focus = active;
+    state.focusPointer = null;
+    document.getElementById(modalId)?.classList.toggle("is-focus", active);
+  }
+
+  function onPointerMove(event) {
+    if (!state.focus) return;
+    // Ignore the tiny jitter of a resting hand; a deliberate move shows the UI.
+    if (!state.focusPointer) {
+      state.focusPointer = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    if (Math.hypot(event.clientX - state.focusPointer.x, event.clientY - state.focusPointer.y) > 12) setFocus(false);
+  }
+
   function renderStats() {
     const root = document.getElementById(modalId);
     if (!root) return;
+    const countdown = root.querySelector("[data-countdown]");
+    if (countdown) countdown.textContent = String(remainingSeconds());
     root.querySelector("[data-wpm]").textContent = String(wpm());
     root.querySelector("[data-accuracy]").textContent = `${accuracy()}%`;
     root.querySelector("[data-errors]").textContent = String(errorCount());
-    root.querySelector("[data-time]").textContent = `${Math.max(0, state.duration - Math.ceil(state.elapsed / 1000))} ${escape(t("seconds", "sec"))}`;
+    root.querySelector("[data-time]").textContent = `${remainingSeconds()} ${t("seconds", "sec")}`;
     root.querySelector("[data-best]").textContent = best() ? `${best()} ${escape(t("wpm", "WPM"))}` : t("no_score", "No score yet");
     renderFlow();
   }
@@ -522,6 +545,8 @@ export default apiInitializer((api) => {
     state.runBestStreak = 0;
     state.tokenPromise = null;
     state.runSeq += 1;
+    state.samples = emptySamples(state.duration);
+    setFocus(false);
     renderText();
     renderStats();
     const root = document.getElementById(modalId);
@@ -544,18 +569,37 @@ export default apiInitializer((api) => {
     const root = document.getElementById(modalId);
     if (!root) return;
     const result = root.querySelector("[data-result]");
+    setFocus(false);
     closeSettingPanels();
     renderStats();
+    const groupName = state.language === "en" ? "English" : t(`group_${state.group}`, (chineseGroups[state.group] || chineseGroups.random).label);
+    result.querySelector("[data-final-context]").textContent = t("result_context", "Run complete · %{duration} s · %{group}", { duration: state.duration, group: groupName });
     result.querySelector("[data-final-wpm]").textContent = String(score);
     result.querySelector("[data-final-accuracy]").textContent = `${accuracy()}%`;
-    result.querySelector("[data-final-errors]").textContent = String(errorCount());
-    result.querySelector("[data-final-best]").textContent = `${best()} ${t("wpm", "WPM")}`;
-    result.querySelector("[data-final-streak]").textContent = `×${state.bestStreak}`;
+    result.querySelector("[data-final-raw]").textContent = String(format(rawWpm(state.total, state.duration)));
+    result.querySelector("[data-final-consistency]").textContent = state.total ? `${Math.round(consistency(state.samples.keys))}%` : "—";
+    result.querySelector("[data-final-errors]").textContent = t("chart_errors", "%{count} errors", { count: errorCount() });
+    result.querySelector("[data-final-best]").textContent = best() ? t("result_local_best", "Best %{wpm} WPM", { wpm: best() }) : "";
+    result.querySelector("[data-final-streak]").textContent = t("result_streak", "Best combo ×%{count}", { count: state.runBestStreak });
+    renderRunChart(result.querySelector("[data-final-chart]"));
     result.hidden = false;
     requestAnimationFrame(() => { result.dataset.open = "true"; });
     root.querySelectorAll("[data-restart-label]").forEach((label) => { label.textContent = t("next", "Next run"); });
     result.querySelector("[data-result-restart]")?.focus();
     submitRun();
+  }
+
+  function renderRunChart(svg) {
+    if (!svg) return;
+    const chart = runChart(state.samples);
+    if (!chart) {
+      svg.innerHTML = "";
+      return;
+    }
+    svg.setAttribute("aria-label", t("chart_label", "Speed per second: WPM %{wpm}, raw %{raw}, %{errors} errors", { wpm: wpm(), raw: format(rawWpm(state.total, state.duration)), errors: errorCount() }));
+    const grid = chart.ticks.map((tick) => `<line x1="${chart.left}" x2="${chart.width}" y1="${tick.y}" y2="${tick.y}"></line><text x="0" y="${tick.y + 4}">${tick.value}</text>`).join("");
+    const marks = chart.errors.map((mark) => `<path d="M${mark.x - 4} ${mark.y - 4}l8 8M${mark.x - 4} ${mark.y + 4}l8-8"></path>`).join("");
+    svg.innerHTML = `<g class="${NS}-chart__grid">${grid}<text x="${chart.left}" y="${chart.height - 4}">1</text><text x="${chart.width}" y="${chart.height - 4}" text-anchor="end">${escape(t("seconds_label", "%{duration} s", { duration: state.duration }))}</text></g><polyline class="${NS}-chart__raw" points="${chart.raw}"></polyline><polyline class="${NS}-chart__wpm" points="${chart.wpm}"></polyline><g class="${NS}-chart__errors">${marks}</g>`;
   }
 
   // --- saving runs ---------------------------------------------------------
@@ -579,6 +623,7 @@ export default apiInitializer((api) => {
         correct_chars: state.correct,
         keystrokes: state.total,
         best_streak: state.runBestStreak,
+        samples: state.samples.keys,
       });
       if (seq === state.runSeq) renderResultNote(resultNote({ ...context, response }), response);
     } catch {
@@ -642,6 +687,7 @@ export default apiInitializer((api) => {
   function processInput(chars) {
     if (!chars || state.finished) return;
     startClock();
+    if (!state.focus) setFocus(true);
     const feedback = [];
     const completedRows = [];
     const lengths = state.tokens.map((word) => (state.language === "zh" ? (pinyin[word] || word) : word).length);
@@ -655,6 +701,9 @@ export default apiInitializer((api) => {
       const expected = state.target[index];
       const correct = char === expected;
       state.total += 1;
+      const second = sampleIndex(Date.now() - state.startedAt, state.duration);
+      state.samples.keys[second] += 1;
+      state.samples[correct ? "correct" : "errors"][second] += 1;
       if (correct) {
         state.correct += 1;
         state.streak += 1;
@@ -718,7 +767,8 @@ export default apiInitializer((api) => {
       const controls = root.querySelector(`.${NS}-modal__controls`);
       const stage = root.querySelector(`.${NS}-modal__stage`);
       const tabs = root.querySelector(`.${NS}-tabs`);
-      const chrome = (tabs ? tabs.offsetHeight + 16 : 0) + (controls?.offsetHeight || 0) + (stage?.offsetHeight || 0) - text.offsetHeight + 56;
+      const hint = root.querySelector(`.${NS}-modal__hint`);
+      const chrome = (tabs ? tabs.offsetHeight + 28 : 0) + (controls?.offsetHeight || 0) + (stage?.offsetHeight || 0) - text.offsetHeight + (hint ? hint.offsetHeight + 16 : 0) + 56;
       const nextRows = Math.min(maxRows, visibleRows(root.clientHeight - chrome, word?.offsetHeight || 80, parseFloat(style.rowGap) || 0));
       const nextColumns = getColumnCount();
       if (nextColumns === state.columns && nextRows === state.rows) {
@@ -753,6 +803,10 @@ export default apiInitializer((api) => {
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      if (state.focus) {
+        setFocus(false);
+        return;
+      }
       clearRestartShortcut();
       if (closeSettingPanels()) document.querySelector(`.${NS}-modal__text`)?.focus({ preventScroll: true });
       else close();
@@ -829,12 +883,16 @@ export default apiInitializer((api) => {
       <div id="${modalId}-language-panel" class="${NS}-modal__settings-panel" data-settings-panel="language" data-open="false" hidden><strong>${escape(t("language_label", "Language"))}</strong><div class="${NS}-modal__choice-grid"><button type="button" class="${NS}-modal__choice${state.language === "zh" ? " is-active" : ""}" data-language="zh">${icon("globe")}<span>中文</span></button><button type="button" class="${NS}-modal__choice${state.language === "en" ? " is-active" : ""}" data-language="en">${icon("globe")}<span>English</span></button></div></div>
       <div id="${modalId}-effects-panel" class="${NS}-modal__settings-panel ${NS}-modal__settings-panel--effects" data-settings-panel="effects" data-open="false" hidden><strong>${escape(t("effects_label", "Effects"))}</strong><div class="${NS}-modal__effect-list">${effects}</div></div>
       </div>
-      <div class="${NS}-modal__stage"><div class="${NS}-modal__flow"><div class="${NS}-modal__flow-meta"><strong>${escape(t("flow_label", "WORD FLOW"))}</strong><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div><div class="${NS}-modal__flow-rail" data-flow-rail><div class="${NS}-modal__flow-track" data-flow-track role="progressbar" aria-label="${escape(t("flow_meter", "Flow meter"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-flow-meter></i><span data-space-wave></span></div><span class="${NS}-modal__meter-head" data-meter-head aria-hidden="true"></span></div></div>
+      <div class="${NS}-modal__stage"><div class="${NS}-modal__flow"><div class="${NS}-modal__flow-meta"><span class="${NS}-modal__countdown" data-countdown aria-hidden="true">${state.duration}</span><strong>${escape(t("flow_label", "WORD FLOW"))}</strong><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div><div class="${NS}-modal__flow-rail" data-flow-rail><div class="${NS}-modal__flow-track" data-flow-track role="progressbar" aria-label="${escape(t("flow_meter", "Flow meter"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-flow-meter></i><span data-space-wave></span></div><span class="${NS}-modal__meter-head" data-meter-head aria-hidden="true"></span></div></div>
       <span class="${NS}-modal__cursor" data-cursor data-ready="false" aria-hidden="true"></span><div class="${NS}-modal__text" tabindex="0" role="textbox" aria-readonly="true" aria-label="${escape(t("hint", "Type the text above. Backspace works."))}"></div><span class="${NS}-modal__impact-layer" data-impact-layer aria-hidden="true"></span><span class="${NS}-sr-only" data-batch-status aria-live="polite"></span>
       <div class="${NS}-modal__stats"><div class="${NS}-modal__stat"><strong data-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__stat"><strong data-accuracy>100%</strong><span>${escape(t("accuracy", "accuracy"))} · <b data-errors>0</b> ${escape(t("errors", "errors"))}</span></div><div class="${NS}-modal__stat"><strong data-time>30 sec</strong><span>${escape(t("best", "best"))}: <b data-best>${escape(t("no_score", "No score yet"))}</b></span></div>
       <button type="button" class="${NS}-modal__restart" data-start aria-label="${escape(t("restart", "Reset"))}">${icon("restart")}<span>${escape(t("restart", "Reset"))}</span><kbd>Tab ↵</kbd></button></div>
-      <p class="${NS}-modal__hint">${escape(t("ready", "Start typing directly"))}</p></div>
-      <div class="${NS}-modal__result" data-result data-open="false" role="dialog" aria-modal="true" aria-labelledby="${modalId}-result-title" hidden><div class="${NS}-modal__result-card">${icon("spark")}<small>${escape(t("finished", "Run complete"))}</small><h3 id="${modalId}-result-title">${escape(t("results_title", "Your result"))}</h3><div class="${NS}-modal__result-score"><strong data-final-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__result-grid"><span><b data-final-accuracy>100%</b><small>${escape(t("accuracy", "accuracy"))}</small></span><span><b data-final-errors>0</b><small>${escape(t("errors_label", "errors"))}</small></span><span><b data-final-best>0 WPM</b><small>${escape(t("result_best", "best"))}</small></span><span><b data-final-streak>×0</b><small>${escape(t("flow_best", "best flow"))}</small></span></div><div class="${NS}-modal__result-note" data-result-note hidden></div><button type="button" class="${NS}-modal__result-restart" data-start data-result-restart>${icon("restart")}<span data-restart-label>${escape(t("next", "Next run"))}</span><kbd>Enter</kbd></button></div></div>
+      </div><p class="${NS}-modal__hint">${escape(t("ready", "Start typing directly"))}</p>
+      <div class="${NS}-modal__result" data-result data-open="false" role="dialog" aria-modal="true" aria-labelledby="${modalId}-result-title" hidden><div class="${NS}-modal__result-card">
+      <div class="${NS}-modal__result-head"><span data-final-context>${escape(t("finished", "Run complete"))}</span><span data-final-best></span></div>
+      <div class="${NS}-modal__result-metrics"><div class="is-main"><span>${escape(t("wpm", "WPM"))}</span><strong id="${modalId}-result-title" data-final-wpm>0</strong></div><div><span>${escape(t("accuracy", "accuracy"))}</span><b data-final-accuracy>100%</b></div><div><span><abbr title="${escape(t("raw_hint", "Speed counting every key, mistakes included"))}">${escape(t("raw", "raw"))}</abbr></span><b data-final-raw>0</b></div><div><span><abbr title="${escape(t("consistency_hint", "How steady your speed was from second to second"))}">${escape(t("consistency", "consistency"))}</abbr></span><b data-final-consistency>—</b></div></div>
+      <figure class="${NS}-modal__result-chart"><svg data-final-chart viewBox="0 0 544 150" role="img"></svg><figcaption><span><i class="is-wpm"></i>${escape(t("wpm", "WPM"))}</span><span><i class="is-raw"></i>${escape(t("raw", "raw"))}</span><span><b class="is-error">×</b><span data-final-errors></span></span><span class="is-end" data-final-streak></span></figcaption></figure>
+      <div class="${NS}-modal__result-note" data-result-note hidden></div><button type="button" class="${NS}-modal__result-restart" data-start data-result-restart>${icon("restart")}<span data-restart-label>${escape(t("next", "Next run"))}</span><kbd>Enter</kbd></button></div></div>
     </section>`;
   }
 
@@ -851,6 +909,9 @@ export default apiInitializer((api) => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   };
+  // Runs saved before plugin 1.9.0 have no consistency.
+  const percent = (value) => (value == null ? "—" : `${Math.round(value)}%`);
+  const metricHeads = () => `<th scope="col" class="is-num"><abbr title="${escape(t("raw_hint", "Speed counting every key, mistakes included"))}">${escape(t("raw", "raw"))}</abbr></th><th scope="col" class="is-num"><abbr title="${escape(t("consistency_hint", "How steady your speed was from second to second"))}">${escape(t("consistency", "consistency"))}</abbr></th>`;
   const groupLabel = (run) => run.language === "en" ? "English" : t(`group_${run.wordlist}`, (chineseGroups[run.wordlist] || chineseGroups.random).label);
 
   function tabsHtml(active) {
@@ -884,7 +945,7 @@ export default apiInitializer((api) => {
     if (!data.totals.runs) return `${header}<div class="${NS}-board__empty"><b>${escape(t("stats_empty", "No runs yet."))}</b><a class="${NS}-board__button" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`;
     const bests = `<section aria-labelledby="${NS}-bests"><h2 id="${NS}-bests">${escape(t("stats_bests", "Personal bests"))}</h2><div class="${NS}-board__tiles">${STATS_DURATIONS.map((duration) => {
       const item = data.bests[duration];
-      return `<div class="${NS}-board__tile"><span>${escape(t("seconds_label", "%{duration} s", { duration }))}</span><strong>${item ? fixed(item.wpm) : "—"} <small>WPM</small></strong><span>${item ? `${escape(formatDate(item.created_at))} · ${item.accuracy}%` : escape(t("stats_none", "No run yet"))}</span></div>`;
+      return `<div class="${NS}-board__tile"><span>${escape(t("seconds_label", "%{duration} s", { duration }))}</span><strong>${item ? fixed(item.wpm) : "—"} <small>WPM</small></strong><span>${item ? `${escape(formatDate(item.created_at))} · ${item.accuracy}%` : escape(t("stats_none", "No run yet"))}</span>${item?.raw != null ? `<small>${escape(t("raw", "raw"))} ${Math.round(item.raw)} · ${escape(t("consistency", "consistency"))} ${percent(item.consistency)}</small>` : ""}</div>`;
     }).join("")}</div></section>`;
     const points = trendPoints((data.trend.runs || []).map((run) => run.wpm));
     const average = data.trend.runs?.length ? Math.round(data.trend.runs.reduce((sum, run) => sum + run.wpm, 0) / data.trend.runs.length) : null;
@@ -894,8 +955,8 @@ export default apiInitializer((api) => {
     const trend = `<section class="${NS}-board__card" aria-labelledby="${NS}-trend"><div class="${NS}-board__card-head"><div><h2 id="${NS}-trend">${escape(t("trend_title", "Speed · last 30 runs"))}</h2>${average != null ? `<span>${escape(t("trend_average", "%{duration} s · average %{wpm} WPM", { duration: data.trend.duration, wpm: average }))}</span>` : ""}</div>${segmentHtml(board.duration)}</div>${chart}</section>`;
     const cells = calendarCells(data.calendar, localToday(), 26);
     const calendar = `<section class="${NS}-board__card" aria-labelledby="${NS}-calendar"><div class="${NS}-board__card-head"><h2 id="${NS}-calendar">${escape(t("calendar_title", "Practice · last 26 weeks"))}</h2><span class="${NS}-board__legend">${escape(t("calendar_less", "Less"))}${[0, 1, 2, 3, 4].map((level) => `<i data-level="${level}"></i>`).join("")}${escape(t("calendar_more", "More"))}</span></div><div class="${NS}-board__calendar">${cells.map((cell) => `<i data-level="${cell.level}" title="${cell.level < 0 ? "" : escape(t("calendar_cell", "%{date}: %{runs} runs", { date: cell.date, runs: cell.runs }))}"></i>`).join("")}</div></section>`;
-    const rows = board.recent.map((run) => `<tr><td>${escape(formatDate(run.created_at))} ${escape(formatTime(run.created_at))}</td><td>${escape(t("seconds_label", "%{duration} s", { duration: run.duration }))}</td><td>${escape(groupLabel(run))}${run.hard ? ` · ${escape(t("hard", "Hard"))}` : ""}</td><td class="is-num"><b>${fixed(run.wpm)}</b></td><td class="is-num">${run.accuracy}%</td><td class="is-num is-muted">${run.errors}</td></tr>`).join("");
-    const recent = `<section class="${NS}-board__card ${NS}-board__card--table" aria-labelledby="${NS}-recent"><div class="${NS}-board__card-head"><h2 id="${NS}-recent">${escape(t("recent_title", "Recent runs"))}</h2><span>${escape(t("recent_note", "Only the full Chinese word list counts on the leaderboard"))}</span></div><table><thead><tr><th scope="col">${escape(t("col_time", "Time"))}</th><th scope="col">${escape(t("col_duration", "Duration"))}</th><th scope="col">${escape(t("col_wordlist", "Word list"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th><th scope="col" class="is-num">${escape(t("errors_label", "errors"))}</th></tr></thead><tbody>${rows}</tbody></table>${data.recent.more ? `<button type="button" class="${NS}-board__more" data-board-more>${escape(t("recent_more", "Show more"))}</button>` : ""}</section>`;
+    const rows = board.recent.map((run) => `<tr><td>${escape(formatDate(run.created_at))} ${escape(formatTime(run.created_at))}</td><td>${escape(t("seconds_label", "%{duration} s", { duration: run.duration }))}</td><td>${escape(groupLabel(run))}${run.hard ? ` · ${escape(t("hard", "Hard"))}` : ""}</td><td class="is-num"><b>${fixed(run.wpm)}</b></td><td class="is-num">${run.accuracy}%</td><td class="is-num">${run.raw != null ? fixed(run.raw) : "—"}</td><td class="is-num">${percent(run.consistency)}</td><td class="is-num is-muted">${run.errors}</td></tr>`).join("");
+    const recent = `<section class="${NS}-board__card ${NS}-board__card--table" aria-labelledby="${NS}-recent"><div class="${NS}-board__card-head"><h2 id="${NS}-recent">${escape(t("recent_title", "Recent runs"))}</h2><span>${escape(t("recent_note", "Only the full Chinese word list counts on the leaderboard"))}</span></div><table><thead><tr><th scope="col">${escape(t("col_time", "Time"))}</th><th scope="col">${escape(t("col_duration", "Duration"))}</th><th scope="col">${escape(t("col_wordlist", "Word list"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th>${metricHeads()}<th scope="col" class="is-num">${escape(t("errors_label", "errors"))}</th></tr></thead><tbody>${rows}</tbody></table>${data.recent.more ? `<button type="button" class="${NS}-board__more" data-board-more>${escape(t("recent_more", "Show more"))}</button>` : ""}</section>`;
     return `${header}${bests}${trend}${calendar}${recent}<p class="${NS}-board__foot">${escape(t("stats_foot", "Only logged-in users' runs are saved. You take part in the leaderboard by default and can leave it at any time; your stats stay."))}</p>`;
   }
 
@@ -914,8 +975,8 @@ export default apiInitializer((api) => {
     else if (!data) body = `<div class="${NS}-board__empty"><span>${escape(t("board_loading", "Loading…"))}</span></div>`;
     else if (!data.rows.length) body = `<div class="${NS}-board__empty"><b>${escape(t("lb_empty", "Nobody is on this leaderboard yet."))}</b></div>`;
     else {
-      const rows = data.rows.map((row) => `<tr${me && row.rank === me.rank ? ' class="is-me"' : ""}><td class="is-rank">${row.rank === 1 ? `<span role="img" aria-label="${escape(t("rank_value", "#%{rank}", { rank: 1 }))}">${crown}</span>` : row.rank}</td><td><span class="${NS}-board__user"><img src="${escape(avatarUrl(row.avatar_template, 48))}" alt="" width="28" height="28">${escape(row.username)}${row.title ? `<em>${escape(row.title)}</em>` : ""}</span></td><td class="is-num"><b>${fixed(row.wpm)}</b></td><td class="is-num">${fixed(row.accuracy)}%</td><td class="is-num"><span class="${NS}-board__when">${escape(formatDate(row.achieved_at))}<small>${escape(formatTime(row.achieved_at))}</small></span></td></tr>`).join("");
-      body = `<table class="${NS}-board__ranking"><thead><tr><th scope="col">${escape(t("col_rank", "Rank"))}</th><th scope="col">${escape(t("col_user", "User"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th><th scope="col" class="is-num">${escape(t("col_date", "Date"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+      const rows = data.rows.map((row) => `<tr${me && row.rank === me.rank ? ' class="is-me"' : ""}><td class="is-rank">${row.rank === 1 ? `<span role="img" aria-label="${escape(t("rank_value", "#%{rank}", { rank: 1 }))}">${crown}</span>` : row.rank}</td><td><span class="${NS}-board__user"><img src="${escape(avatarUrl(row.avatar_template, 48))}" alt="" width="28" height="28">${escape(row.username)}${row.title ? `<em>${escape(row.title)}</em>` : ""}</span></td><td class="is-num"><b>${fixed(row.wpm)}</b></td><td class="is-num">${fixed(row.accuracy)}%</td><td class="is-num">${row.raw != null ? fixed(row.raw) : "—"}</td><td class="is-num">${percent(row.consistency)}</td><td class="is-num"><span class="${NS}-board__when">${escape(formatDate(row.achieved_at))}<small>${escape(formatTime(row.achieved_at))}</small></span></td></tr>`).join("");
+      body = `<table class="${NS}-board__ranking"><thead><tr><th scope="col">${escape(t("col_rank", "Rank"))}</th><th scope="col">${escape(t("col_user", "User"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th>${metricHeads()}<th scope="col" class="is-num">${escape(t("col_date", "Date"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
     const last = data ? lastPage(data.total, data.page_size) : 1;
     const pager = `<div class="${NS}-board__pager"><button type="button" data-board-page="1" aria-label="${escape(t("lb_first", "Back to first place"))}"${board.page === 1 ? " disabled" : ""}>${crown}</button><button type="button" data-board-page="${board.page - 1}" aria-label="${escape(t("lb_prev", "Previous page"))}"${board.page === 1 ? " disabled" : ""}>‹</button><span>${escape(t("lb_page", "Page %{page}", { page: board.page }))}</span><button type="button" data-board-page="${board.page + 1}" aria-label="${escape(t("lb_next", "Next page"))}"${board.page >= last ? " disabled" : ""}>›</button></div>`;
@@ -1022,6 +1083,7 @@ export default apiInitializer((api) => {
       clearInterval(state.timer);
       state.open = false;
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousemove", onPointerMove);
       window.removeEventListener("resize", onResize);
       window.visualViewport?.removeEventListener("resize", onResize);
     }
@@ -1099,6 +1161,7 @@ export default apiInitializer((api) => {
       if (!target.matches("[data-effect]")) root.querySelector(`.${NS}-modal__text`)?.focus({ preventScroll: true });
     });
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousemove", onPointerMove, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
     window.visualViewport?.addEventListener("resize", onResize, { passive: true });
     layoutObserver?.disconnect();
@@ -1119,8 +1182,10 @@ export default apiInitializer((api) => {
     document.getElementById(`${NS}-page`)?.remove();
     document.body.classList.remove(`${NS}-route`);
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("mousemove", onPointerMove);
     window.removeEventListener("resize", onResize);
     window.visualViewport?.removeEventListener("resize", onResize);
+    state.focus = false;
     renderedTokens = null;
     renderedTopRow = null;
     cancelAnimationFrame(state.resizeFrame);
