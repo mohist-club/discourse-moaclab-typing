@@ -76,12 +76,13 @@ export function rankedConfig({ group, language, hard }) {
 }
 
 // Which note the result card shows under the score.
-export function resultNote({ enabled, loggedIn, config, response, failed }) {
+// Guests submit too when the plugin allows it (guestRuns) and rank as one shared Guest.
+export function resultNote({ enabled, loggedIn, guestRuns, config, response, failed }) {
   if (!enabled) return { kind: "none" };
-  if (!loggedIn) return { kind: "guest" };
+  if (!loggedIn && !guestRuns) return { kind: "guest" };
   if (failed) return { kind: "failed" };
   if (!response) return { kind: "saving" };
-  if (response.ranked) return { kind: response.rank == null ? "unlisted" : "ranked" };
+  if (response.ranked && response.rank != null) return { kind: "ranked" };
   if (!rankedConfig(config)) return { kind: "unranked_mode" };
   if (response.flagged) return { kind: "flagged" };
   return { kind: "unranked_accuracy" };

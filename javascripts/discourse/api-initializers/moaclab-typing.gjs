@@ -25,6 +25,19 @@ export default apiInitializer((api) => {
   const siteSettings = api.container?.lookup?.("service:site-settings");
   const statsEnabled = () => Boolean(siteSettings?.moaclab_typing_stats_enabled);
   const currentUser = () => api.getCurrentUser?.() || null;
+  // Plugin 1.11.0+: visitors who are not logged in play as one shared Guest.
+  const guestRuns = () => statsEnabled() && siteSettings?.moaclab_typing_guest_runs_enabled === true;
+  const canSubmit = () => statsEnabled() && Boolean(currentUser() || guestRuns());
+  // Anonymous pages may be served without a CSRF meta tag; ask the session for one.
+  let csrfToken = "";
+  async function csrf() {
+    csrfToken ||= document.querySelector('meta[name="csrf-token"]')?.content || api.container?.lookup?.("service:session")?.csrfToken || "";
+    if (!csrfToken) {
+      const json = await fetch("/session/csrf", { credentials: "same-origin", headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } }).then((r) => r.json()).catch(() => ({}));
+      csrfToken = json.csrf || "";
+    }
+    return csrfToken;
+  }
   async function request(method, url, body) {
     const response = await fetch(url, {
       method,
@@ -32,7 +45,7 @@ export default apiInitializer((api) => {
       headers: {
         Accept: "application/json",
         "X-Requested-With": "XMLHttpRequest",
-        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "",
+        ...(method === "GET" ? {} : { "X-CSRF-Token": await csrf() }),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -629,9 +642,9 @@ export default apiInitializer((api) => {
 
   async function submitRun() {
     const seq = state.runSeq;
-    const context = { enabled: statsEnabled(), loggedIn: Boolean(currentUser()), config: runConfig() };
+    const context = { enabled: statsEnabled(), loggedIn: Boolean(currentUser()), guestRuns: guestRuns(), config: runConfig() };
     renderResultNote(resultNote(context));
-    if (!context.enabled || !context.loggedIn) return;
+    if (!canSubmit()) return;
     try {
       const token = await state.tokenPromise;
       if (!token) throw new Error("token");
@@ -657,7 +670,9 @@ export default apiInitializer((api) => {
     if (!box) return;
     box.hidden = note.kind === "none";
     box.dataset.kind = note.kind;
-    const statsLink = `<a class="${NS}-modal__note-link" href="/typing/stats">${escape(t("tab_stats", "My stats"))}</a>`;
+    const statsLink = currentUser()
+      ? `<a class="${NS}-modal__note-link" href="/typing/stats">${escape(t("tab_stats", "My stats"))}</a>`
+      : `<a class="${NS}-modal__note-link" href="/login">${escape(t("guest_login_rank", "Log in to rank under your name"))}</a>`;
     if (note.kind === "guest") {
       box.innerHTML = `<b>${escape(t("guest_title", "Log in to save runs and join the leaderboard"))}</b><span>${escape(t("guest_body", "Your stats and rank are kept with your account."))}</span><span class="${NS}-modal__note-actions"><a class="${NS}-modal__note-button" href="/login">${escape(t("guest_login", "Log in"))}</a><a class="${NS}-modal__note-link" href="/signup">${escape(t("guest_signup", "Sign up"))}</a></span>`;
     } else if (note.kind === "saving") {
@@ -673,11 +688,10 @@ export default apiInitializer((api) => {
       const gap = response.rank === 1
         ? t("rank_top", "You are first")
         : response.gap_to_next != null ? t("rank_gap", "%{gap} WPM more passes #%{rank}", { gap: response.gap_to_next, rank: response.rank - 1 }) : "";
-      box.innerHTML = `${badge}<a class="${NS}-modal__note-rank" href="/typing/leaderboard"><small>${escape(t("rank_label", "%{duration}s leaderboard", { duration: state.duration }))}</small><strong>${escape(t("rank_value", "#%{rank}", { rank: response.rank }))} ${move}</strong><small>${escape(gap)}</small></a>${statsLink}`;
+      const label = currentUser() ? t("rank_label", "%{duration}s leaderboard", { duration: state.duration }) : t("rank_label_guest", "%{duration}s leaderboard · as Guest", { duration: state.duration });
+      box.innerHTML = `${badge}<a class="${NS}-modal__note-rank" href="/typing/leaderboard"><small>${escape(label)}</small><strong>${escape(t("rank_value", "#%{rank}", { rank: response.rank }))} ${move}</strong><small>${escape(gap)}</small></a>${statsLink}`;
     } else {
-      const text = note.kind === "unlisted"
-        ? t("unlisted", "This run is saved. You are not on the leaderboard, so no rank is shown. You can rejoin in My stats.")
-        : note.kind === "unranked_mode"
+      const text = note.kind === "unranked_mode"
         ? t("unranked_mode", "Only the full Chinese word list without hard mode is ranked. This run is in your stats.")
         : note.kind === "flagged"
           ? t("flagged", "This run is outside the usual range and is waiting for review.")
@@ -690,7 +704,7 @@ export default apiInitializer((api) => {
     if (state.running) return;
     state.running = true;
     state.startedAt = Date.now();
-    if (statsEnabled() && currentUser()) {
+    if (canSubmit()) {
       state.tokenPromise = request("POST", "/moaclab-typing/runs/start").then((json) => json.token, () => null);
     }
     state.timer = setInterval(() => {
@@ -975,7 +989,6 @@ export default apiInitializer((api) => {
       <img src="${escape(avatarUrl(user.avatar_template, 96))}" alt="" width="88" height="88">
       <div><div class="${NS}-board__name"><h1>${escape(user.username)}</h1>${rank ? `<span class="${NS}-board__badge">${escape(t("rank_label", "%{duration}s leaderboard", { duration: board.duration }))} · ${escape(t("rank_value", "#%{rank}", { rank: rank.rank }))}</span>` : ""}</div>
       <p><span><b>${data.totals.runs}</b> ${escape(t("stats_runs", "runs"))}</span><span><b>${escape(hours ? t("stats_time", "%{hours} h %{minutes} min", { hours, minutes }) : minutes ? t("stats_minutes", "%{minutes} min", { minutes }) : t("stats_under_minute", "under 1 min"))}</b> ${escape(t("stats_total", "total"))}</span><span><b>${escape(t("stats_days", "%{days} days", { days: data.totals.streak_days }))}</b> ${escape(t("stats_streak", "streak"))}</span>${data.totals.average_accuracy != null ? `<span><b>${data.totals.average_accuracy}%</b> ${escape(t("stats_accuracy", "average accuracy"))}</span>` : ""}</p></div>
-      <button type="button" class="${NS}-board__ghost" data-board-privacy aria-pressed="${data.hidden_from_leaderboard}">${escape(data.hidden_from_leaderboard ? t("privacy_rejoin", "Rejoin leaderboard") : t("privacy_leave", "Leave leaderboard"))}</button>
     </header>`;
     if (!data.totals.runs) return `${header}<div class="${NS}-board__empty"><b>${escape(t("stats_empty", "No runs yet."))}</b><a class="${NS}-board__button" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`;
     const bests = `<section aria-labelledby="${NS}-bests"><h2 id="${NS}-bests">${escape(t("stats_bests", "Personal bests"))}</h2><div class="${NS}-board__tiles">${STATS_DURATIONS.map((duration) => {
@@ -992,31 +1005,57 @@ export default apiInitializer((api) => {
     const calendar = `<section class="${NS}-board__card" aria-labelledby="${NS}-calendar"><div class="${NS}-board__card-head"><h2 id="${NS}-calendar">${escape(t("calendar_title", "Practice · last 26 weeks"))}</h2><span class="${NS}-board__legend">${escape(t("calendar_less", "Less"))}${[0, 1, 2, 3, 4].map((level) => `<i data-level="${level}"></i>`).join("")}${escape(t("calendar_more", "More"))}</span></div><div class="${NS}-board__calendar">${cells.map((cell) => `<i data-level="${cell.level}" title="${cell.level < 0 ? "" : escape(t("calendar_cell", "%{date}: %{runs} runs", { date: cell.date, runs: cell.runs }))}"></i>`).join("")}</div></section>`;
     const rows = board.recent.map((run) => `<tr><td>${escape(formatDate(run.created_at))} ${escape(formatTime(run.created_at))}</td><td>${escape(t("seconds_label", "%{duration} s", { duration: run.duration }))}</td><td>${escape(groupLabel(run))}${run.hard ? ` · ${escape(t("hard", "Hard"))}` : ""}</td><td class="is-num"><b>${fixed(run.wpm)}</b></td><td class="is-num">${run.accuracy}%</td><td class="is-num">${run.raw != null ? fixed(run.raw) : "—"}</td><td class="is-num">${percent(run.consistency)}</td><td class="is-num is-muted">${run.errors}</td></tr>`).join("");
     const recent = `<section class="${NS}-board__card ${NS}-board__card--table" aria-labelledby="${NS}-recent"><div class="${NS}-board__card-head"><h2 id="${NS}-recent">${escape(t("recent_title", "Recent runs"))}</h2><span>${escape(t("recent_note", "Only the full Chinese word list counts on the leaderboard"))}</span></div><table><thead><tr><th scope="col">${escape(t("col_time", "Time"))}</th><th scope="col">${escape(t("col_duration", "Duration"))}</th><th scope="col">${escape(t("col_wordlist", "Word list"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th>${metricHeads()}<th scope="col" class="is-num">${escape(t("errors_label", "errors"))}</th></tr></thead><tbody>${rows}</tbody></table>${data.recent.more ? `<button type="button" class="${NS}-board__more" data-board-more>${escape(t("recent_more", "Show more"))}</button>` : ""}</section>`;
-    return `${header}${bests}${trend}${calendar}${recent}<p class="${NS}-board__foot">${escape(t("stats_foot", "Only logged-in users' runs are saved. You take part in the leaderboard by default and can leave it at any time; your stats stay."))}</p>`;
+    return `${header}${bests}${trend}${calendar}${recent}<p class="${NS}-board__foot">${escape(t("stats_foot", "Your runs are saved here and every best run takes part in the leaderboard."))}</p>`;
   }
 
+  const guestAvatar = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.4 3.6-5 6.5-5s5.3 1.6 6.5 5"/></svg>';
+
+  function avatarHtml(row, size) {
+    return row.guest || !row.avatar_template
+      ? `<span class="${NS}-board__avatar is-guest" style="--size:${size}px">${guestAvatar}</span>`
+      : `<img class="${NS}-board__avatar" src="${escape(avatarUrl(row.avatar_template, size * 2))}" alt="" width="${size}" height="${size}">`;
+  }
+
+  // One column: title and duration on top, then the viewer's own position,
+  // then the rules and pager, then the table.
   function leaderboardHtml() {
     const data = board.data;
     const user = currentUser();
     const me = data?.me;
-    const meCard = user
-      ? me
-        ? `<div class="${NS}-board__me"><span>${escape(t("lb_me", "Your rank"))}</span><strong>#${me.rank}</strong><span>${fixed(me.wpm)} WPM${me.top_percent ? ` · ${escape(t("lb_top", "top %{percent}%", { percent: me.top_percent }))}` : ""}</span><button type="button" class="${NS}-board__ghost" data-board-page="${me.page}">${escape(t("lb_jump", "Jump to my position"))}</button></div>`
-        : `<div class="${NS}-board__me"><span>${escape(t("lb_me", "Your rank"))}</span><span>${escape(t("lb_unranked", "Not on this leaderboard yet"))}</span><a class="${NS}-board__ghost" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`
-      : `<div class="${NS}-board__me"><span>${escape(t("guest_title", "Log in to save runs and join the leaderboard"))}</span><a class="${NS}-board__button" href="/login">${escape(t("guest_login", "Log in"))}</a></div>`;
-    const aside = `<aside class="${NS}-board__aside"><div class="${NS}-board__picker" role="group" aria-label="${escape(t("time_label", "Time"))}">${STATS_DURATIONS.map((duration) => `<button type="button" data-board-duration="${duration}" aria-pressed="${duration === board.duration}"${duration === board.duration ? ' class="is-active"' : ""}>${icon("clock")}${escape(t("seconds_label", "%{duration} s", { duration }))}</button>`).join("")}</div>${meCard}<p class="${NS}-board__muted">${escape(t("lb_rules", "Full Chinese word list only · best run per user · accuracy at least 90% · logged-in users take part by default and can leave in My stats"))}</p></aside>`;
+    const guest = !user;
+    const who = user ? { avatar_template: user.avatar_template } : { guest: true };
+    const meLabel = guest ? t("lb_me_guest", "Your rank as Guest") : t("lb_me", "Your rank");
+    let meBody;
+    let meAction;
+    if (guest && !guestRuns()) {
+      meBody = `<span>${escape(t("guest_title", "Log in to save runs and join the leaderboard"))}</span>`;
+      meAction = `<a class="${NS}-board__button" href="/login">${escape(t("guest_login", "Log in"))}</a>`;
+    } else if (me) {
+      meBody = `<strong>#${me.rank}</strong><span>${fixed(me.wpm)} WPM${me.top_percent ? ` · ${escape(t("lb_top", "top %{percent}%", { percent: me.top_percent }))}` : ""}</span>`;
+      meAction = `<button type="button" class="${NS}-board__ghost" data-board-page="${me.page}">${escape(t("lb_jump", "Jump to my position"))}</button>`;
+    } else {
+      meBody = `<span>${escape(data ? t("lb_unranked", "Not on this leaderboard yet") : "")}</span>`;
+      meAction = `<a class="${NS}-board__ghost" href="/typing">${escape(t("stats_go", "Start a run"))}</a>`;
+    }
+    const guestHint = guest && guestRuns() ? `<a class="${NS}-board__me-login" href="/login">${escape(t("guest_login_rank", "Log in to rank under your name"))}</a>` : "";
+    const meBar = `<div class="${NS}-board__me">${avatarHtml(who, 36)}<div class="${NS}-board__me-text"><small>${escape(meLabel)}</small><div>${meBody}</div></div>${guestHint}${meAction}</div>`;
+    const durations = `<div class="${NS}-board__segmented ${NS}-board__durations" role="group" aria-label="${escape(t("time_label", "Time"))}">${STATS_DURATIONS.map((duration) => `<button type="button" data-board-duration="${duration}" aria-pressed="${duration === board.duration}"${duration === board.duration ? ' class="is-active"' : ""}>${escape(t("seconds_label", "%{duration} s", { duration }))}</button>`).join("")}</div>`;
     let body;
     if (board.error) body = `<div class="${NS}-board__empty"><b>${escape(t("board_error", "Could not load. Try again later."))}</b></div>`;
     else if (!data) body = `<div class="${NS}-board__empty"><span>${escape(t("board_loading", "Loading…"))}</span></div>`;
-    else if (!data.rows.length) body = `<div class="${NS}-board__empty"><b>${escape(t("lb_empty", "Nobody is on this leaderboard yet."))}</b></div>`;
+    else if (!data.rows.length) body = `<div class="${NS}-board__empty"><b>${escape(t("lb_empty", "Nobody is on this leaderboard yet."))}</b><a class="${NS}-board__button" href="/typing">${escape(t("stats_go", "Start a run"))}</a></div>`;
     else {
-      const rows = data.rows.map((row) => `<tr${me && row.rank === me.rank ? ' class="is-me"' : ""}><td class="is-rank">${row.rank === 1 ? `<span role="img" aria-label="${escape(t("rank_value", "#%{rank}", { rank: 1 }))}">${crown}</span>` : row.rank}</td><td><span class="${NS}-board__user"><img src="${escape(avatarUrl(row.avatar_template, 48))}" alt="" width="28" height="28">${escape(row.username)}${row.title ? `<em>${escape(row.title)}</em>` : ""}</span></td><td class="is-num"><b>${fixed(row.wpm)}</b></td><td class="is-num">${fixed(row.accuracy)}%</td><td class="is-num">${row.raw != null ? fixed(row.raw) : "—"}</td><td class="is-num">${percent(row.consistency)}</td><td class="is-num"><span class="${NS}-board__when">${escape(formatDate(row.achieved_at))}<small>${escape(formatTime(row.achieved_at))}</small></span></td></tr>`).join("");
+      const rows = data.rows.map((row) => {
+        const name = row.guest ? `${escape(t("guest_name", "Guest"))}<em>${escape(t("guest_tag", "all visitors"))}</em>` : `${escape(row.username)}${row.title ? `<em>${escape(row.title)}</em>` : ""}`;
+        return `<tr${me && row.rank === me.rank ? ' class="is-me"' : ""}><td class="is-rank">${row.rank === 1 ? `<span role="img" aria-label="${escape(t("rank_value", "#%{rank}", { rank: 1 }))}">${crown}</span>` : row.rank}</td><td><span class="${NS}-board__user">${avatarHtml(row, 28)}${name}</span></td><td class="is-num"><b>${fixed(row.wpm)}</b></td><td class="is-num">${fixed(row.accuracy)}%</td><td class="is-num">${row.raw != null ? fixed(row.raw) : "—"}</td><td class="is-num">${percent(row.consistency)}</td><td class="is-num"><span class="${NS}-board__when">${escape(formatDate(row.achieved_at))}<small>${escape(formatTime(row.achieved_at))}</small></span></td></tr>`;
+      }).join("");
       body = `<table class="${NS}-board__ranking"><thead><tr><th scope="col">${escape(t("col_rank", "Rank"))}</th><th scope="col">${escape(t("col_user", "User"))}</th><th scope="col" class="is-num">WPM</th><th scope="col" class="is-num">${escape(t("accuracy", "accuracy"))}</th>${metricHeads()}<th scope="col" class="is-num">${escape(t("col_date", "Date"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
     const last = data ? lastPage(data.total, data.page_size) : 1;
     const pager = `<div class="${NS}-board__pager"><button type="button" data-board-page="1" aria-label="${escape(t("lb_first", "Back to first place"))}"${board.page === 1 ? " disabled" : ""}>${crown}</button><button type="button" data-board-page="${board.page - 1}" aria-label="${escape(t("lb_prev", "Previous page"))}"${board.page === 1 ? " disabled" : ""}>‹</button><span>${escape(t("lb_page", "Page %{page}", { page: board.page }))}</span><button type="button" data-board-page="${board.page + 1}" aria-label="${escape(t("lb_next", "Next page"))}"${board.page >= last ? " disabled" : ""}>›</button></div>`;
     const updated = data?.updated_at ? t("lb_updated", "Updated every 5 minutes · last at %{time}", { time: formatTime(data.updated_at) }) : "";
-    return `<div class="${NS}-board__layout">${aside}<section class="${NS}-board__main" aria-labelledby="${NS}-lb-title"><h1 id="${NS}-lb-title">${escape(t("lb_title", "%{duration}s leaderboard", { duration: board.duration }))}</h1><div class="${NS}-board__meta"><span>${escape(updated)}</span>${pager}</div>${body}</section></div>`;
+    const rules = t("lb_rules", "Full Chinese word list only · best run per user · accuracy at least 90%");
+    return `<section class="${NS}-board__main" aria-labelledby="${NS}-lb-title"><header class="${NS}-board__lb-head"><h1 id="${NS}-lb-title">${escape(t("lb_title", "%{duration}s leaderboard", { duration: board.duration }))}</h1>${durations}</header>${meBar}<div class="${NS}-board__meta"><span>${escape([updated, rules].filter(Boolean).join(" · "))}</span>${pager}</div>${body}</section>`;
   }
 
   const crown = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>';
@@ -1073,20 +1112,6 @@ export default apiInitializer((api) => {
     } else if (event.target.closest("[data-board-more]")) {
       board.page += 1;
       loadBoard({ append: true });
-    } else if (event.target.closest("[data-board-privacy]") && board.data) {
-      const hide = !board.data.hidden_from_leaderboard;
-      try {
-        const result = await request("PUT", "/moaclab-typing/preferences", { hide_from_leaderboard: hide });
-        board.data = { ...board.data, hidden_from_leaderboard: result.hidden_from_leaderboard, ranks: result.hidden_from_leaderboard ? {} : board.data.ranks };
-        if (!result.hidden_from_leaderboard) {
-          board.page = 1;
-          loadBoard();
-          return;
-        }
-      } catch {
-        board.error = true;
-      }
-      renderBoard();
     }
   }
 
