@@ -39,7 +39,9 @@ body.moaclab-typing-route #main-outlet-wrapper #main-outlet > #moaclab-typing-pa
   padding-inline: 24px;
 }
 
-.moaclab-typing-route #main-outlet > :not(#moaclab-typing-page) {
+// Hide the route's own outlet content, but keep the desktop client's tab bar
+// and sidebar head: the theme renders them in #main-outlet (above-main-container).
+.moaclab-typing-route #main-outlet > :not(#moaclab-typing-page, .ig-app-toolbar, .ig-app-sidehead, .ig-app-scrollbar) {
   display: none;
 }
 
