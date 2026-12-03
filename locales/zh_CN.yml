@@ -126,3 +126,6 @@ zh_CN:
     result_streak: "最佳连击 ×%{count}"
     chart_errors: "错误 %{count} 处"
     chart_label: "每秒速度：WPM %{wpm}，原始 %{raw}，错误 %{errors} 处"
+    wordlist_prefix: "词库："
+    result_combo: "最佳连击"
+    mobile_note: "打字练习需要实体键盘，请在电脑上打开。"

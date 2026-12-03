@@ -58,6 +58,8 @@ export default apiInitializer((api) => {
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
     trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   };
   const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${iconPaths[name] || iconPaths.spark}</svg>`;
   const craftPairs = [
@@ -100,8 +102,7 @@ export default apiInitializer((api) => {
       return { pinyinBump: true, awesomenessBoost: true, spaceFeedback: true };
     }
   };
-  const effectIds = ["pinyinBump", "awesomenessBoost", "spaceFeedback"];
-  const enabledEffectCount = () => effectIds.filter((id) => Boolean(state.effects[id])).length;
+  const languageName = () => (state.language === "zh" ? "中文" : "English");
   const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, runBestStreak: 0, tokenPromise: null, runSeq: 0, samples: emptySamples(defaultDuration), focus: false, focusPointer: null };
   let routeObserver = null;
   let reconcileFrame = null;
@@ -224,6 +225,14 @@ export default apiInitializer((api) => {
         lines.style.transition = "";
         lines.style.transform = settled;
         cursorShift = -step;
+        // Keys typed while the rows glide measure a moving target; settle the
+        // cursor once the slide ends.
+        const settle = (event) => {
+          if (event.target !== lines) return;
+          lines.removeEventListener("transitionend", settle);
+          placeCursor();
+        };
+        lines.addEventListener("transitionend", settle);
       } else {
         lines.style.transform = settled;
       }
@@ -554,6 +563,7 @@ export default apiInitializer((api) => {
       const result = root.querySelector("[data-result]");
       result.dataset.open = "false";
       result.hidden = true;
+      root.classList.remove("is-finished");
       root.querySelectorAll("[data-restart-label]").forEach((label) => { label.textContent = t("restart", "Reset"); });
       root.querySelector("[data-batch-status]").textContent = "";
     }
@@ -580,18 +590,19 @@ export default apiInitializer((api) => {
     result.querySelector("[data-final-consistency]").textContent = state.total ? `${Math.round(consistency(state.samples.keys))}%` : "—";
     result.querySelector("[data-final-errors]").textContent = t("chart_errors", "%{count} errors", { count: errorCount() });
     result.querySelector("[data-final-best]").textContent = best() ? t("result_local_best", "Best %{wpm} WPM", { wpm: best() }) : "";
-    result.querySelector("[data-final-streak]").textContent = t("result_streak", "Best combo ×%{count}", { count: state.runBestStreak });
+    result.querySelector("[data-final-combo]").textContent = `×${state.runBestStreak}`;
     renderRunChart(result.querySelector("[data-final-chart]"));
     result.hidden = false;
+    root.classList.add("is-finished");
     requestAnimationFrame(() => { result.dataset.open = "true"; });
     root.querySelectorAll("[data-restart-label]").forEach((label) => { label.textContent = t("next", "Next run"); });
-    result.querySelector("[data-result-restart]")?.focus();
+    root.querySelector("[data-start]")?.focus({ preventScroll: true });
     submitRun();
   }
 
   function renderRunChart(svg) {
     if (!svg) return;
-    const chart = runChart(state.samples);
+    const chart = runChart(state.samples, { width: 880, height: 170, left: 30, top: 10, bottom: 140 });
     if (!chart) {
       svg.innerHTML = "";
       return;
@@ -759,17 +770,23 @@ export default apiInitializer((api) => {
       const viewportHeight = viewport?.height || window.innerHeight;
       const available = Math.max(0, viewportHeight - Math.max(0, root.getBoundingClientRect().top + window.scrollY));
       root.style.setProperty("--typing-available-height", `${available}px`);
+      // The result replaces the words; keep the row count until the next run.
+      if (state.finished) return;
       const text = root.querySelector(`.${NS}-modal__text`);
       const style = getComputedStyle(text);
       const word = root.querySelector(`.${NS}-modal__word`);
-      // The card is centred, so size the word grid from the space left over by
-      // the toolbar and the card chrome, capped to keep the card compact.
-      const controls = root.querySelector(`.${NS}-modal__controls`);
-      const stage = root.querySelector(`.${NS}-modal__stage`);
-      const tabs = root.querySelector(`.${NS}-tabs`);
-      const hint = root.querySelector(`.${NS}-modal__hint`);
-      const chrome = (tabs ? tabs.offsetHeight + 28 : 0) + (controls?.offsetHeight || 0) + (stage?.offsetHeight || 0) - text.offsetHeight + (hint ? hint.offsetHeight + 16 : 0) + 56;
-      const nextRows = Math.min(maxRows, visibleRows(root.clientHeight - chrome, word?.offsetHeight || 80, parseFloat(style.rowGap) || 0));
+      // Size the word grid from what is left of the viewport once the tabs,
+      // settings, live stats and footer have their place.
+      const rootStyle = getComputedStyle(root);
+      const children = [...root.children].filter((child) => child.offsetParent !== null || getComputedStyle(child).position === "fixed");
+      let used = (parseFloat(rootStyle.paddingTop) || 0) + (parseFloat(rootStyle.paddingBottom) || 0) + (parseFloat(rootStyle.rowGap) || 0) * Math.max(0, children.length - 1);
+      children.forEach((child) => {
+        const childStyle = getComputedStyle(child);
+        used += child.offsetHeight + (parseFloat(childStyle.marginTop) || 0) + (parseFloat(childStyle.marginBottom) || 0);
+      });
+      const chrome = used - text.offsetHeight;
+      const lineStyle = getComputedStyle(text.firstElementChild || text);
+      const nextRows = Math.min(maxRows, visibleRows(available - chrome - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0), word?.offsetHeight || 80, parseFloat(lineStyle.rowGap) || 0));
       const nextColumns = getColumnCount();
       if (nextColumns === state.columns && nextRows === state.rows) {
         placeCursor(true);
@@ -792,7 +809,7 @@ export default apiInitializer((api) => {
       closeSettingPanels();
       state.restartArmed = true;
       root?.classList.add("is-restart-armed");
-      root?.querySelector("[data-start]:not([data-result-restart])")?.focus({ preventScroll: true });
+      root?.querySelector("[data-start]")?.focus({ preventScroll: true });
       return;
     }
     if (event.key === "Enter" && state.restartArmed) {
@@ -860,7 +877,7 @@ export default apiInitializer((api) => {
   }
 
   function modalHtml() {
-    const segments = durations.map((duration) => `<button type="button" class="${NS}-modal__segment${duration === state.duration ? " is-active" : ""}" data-duration="${duration}" aria-pressed="${duration === state.duration}">${duration}s</button>`).join("");
+    const segments = durations.map((duration) => `<button type="button" class="${NS}-modal__segment${duration === state.duration ? " is-active" : ""}" data-duration="${duration}" aria-pressed="${duration === state.duration}">${escape(t("seconds_label", "%{duration} s", { duration }))}</button>`).join("");
     const groups = Object.entries(chineseGroups).map(([id, group]) => `<button type="button" class="${NS}-modal__choice${state.group === id ? " is-active" : ""}" data-group="${id}">${icon("shuffle")}<span>${escape(t(`group_${id}`, group.label))}</span></button>`).join("");
     const effects = [
       ["pinyinBump", "bump", "effect_bump", "Keystroke sparks", "effect_bump_description", "Meter head flashes and throws sparks on each correct key"],
@@ -869,30 +886,38 @@ export default apiInitializer((api) => {
     ].map(([id, iconName, labelKey, labelFallback, descriptionKey, descriptionFallback]) => `<button type="button" class="${NS}-modal__effect-choice${state.effects[id] ? " is-active" : ""}" data-effect="${id}" aria-pressed="${state.effects[id]}">${icon(iconName)}<span><b>${escape(t(labelKey, labelFallback))}</b><small>${escape(t(descriptionKey, descriptionFallback))}</small></span><i aria-hidden="true"></i></button>`).join("");
     const activeGroup = chineseGroups[state.group] || chineseGroups.random;
     const settingsLabel = escape(t("settings_label", "Typing settings"));
-    return `<div class="${NS}-backdrop" data-close></div><section id="${modalId}" class="${NS}-modal" aria-label="${escape(t("title", "Typing Lab"))}">
+    const soundLabel = escape(t(state.muted ? "sound_off" : "sound_on", state.muted ? "Sound off" : "Sound on"));
+    return `<section id="${modalId}" class="${NS}-modal" aria-label="${escape(t("title", "Typing Lab"))}">
       ${tabsHtml("practice")}<div class="${NS}-modal__controls"><div class="${NS}-modal__settings" role="toolbar" aria-label="${settingsLabel}">
       <div class="${NS}-modal__segmented" role="group" aria-label="${escape(t("time_label", "Time"))}">${segments}</div>
       <span class="${NS}-modal__settings-divider" aria-hidden="true"></span>
-      <button type="button" class="${NS}-modal__icon-button" data-panel-toggle="mode" data-tooltip="${escape(t("mode_label", "Mode"))}" aria-label="${escape(t("mode_label", "Mode"))}" aria-controls="${modalId}-mode-panel" aria-expanded="false">${icon("shuffle")}<span data-current-group>${escape(t(`group_${state.group}`, activeGroup.label))}</span></button>
-      <button type="button" class="${NS}-modal__icon-button" data-panel-toggle="language" data-tooltip="${escape(t("language_label", "Language"))}" aria-label="${escape(t("language_label", "Language"))}" aria-controls="${modalId}-language-panel" aria-expanded="false">${icon("globe")}<span data-current-language>${state.language === "zh" ? "中" : "EN"}</span></button>
-      <button type="button" class="${NS}-modal__icon-button${state.hard ? " is-active" : ""}" data-hard="true" data-tooltip="${escape(t("hard", "Hard"))}" aria-label="${escape(t("hard", "Hard"))}" aria-pressed="${state.hard}">${icon("bolt")}</button>
-      <button type="button" class="${NS}-modal__icon-button" data-panel-toggle="effects" data-tooltip="${escape(t("effects_label", "Effects"))}" aria-label="${escape(t("effects_label", "Effects"))}" aria-controls="${modalId}-effects-panel" aria-expanded="false">${icon("spark")}<span data-current-effects>${enabledEffectCount()}</span></button>
-      <button type="button" class="${NS}-modal__icon-button${state.muted ? " is-muted" : " is-active"}" data-sound data-tooltip="${escape(t(state.muted ? "sound_off" : "sound_on", state.muted ? "Sound off" : "Sound on"))}" aria-label="${escape(t(state.muted ? "sound_off" : "sound_on", state.muted ? "Sound off" : "Sound on"))}" aria-pressed="${!state.muted}">${icon("sound")}</button>
+      <button type="button" class="${NS}-modal__text-button" data-panel-toggle="mode" aria-controls="${modalId}-mode-panel" aria-expanded="false"><span>${escape(t("wordlist_prefix", "Words: "))}<span data-current-group>${escape(t(`group_${state.group}`, activeGroup.label))}</span></span>${icon("chevron")}</button>
+      <button type="button" class="${NS}-modal__text-button" data-panel-toggle="language" aria-label="${escape(t("language_label", "Language"))}" aria-controls="${modalId}-language-panel" aria-expanded="false"><span data-current-language>${languageName()}</span>${icon("chevron")}</button>
+      <button type="button" class="${NS}-modal__text-button${state.hard ? " is-active" : ""}" data-hard="true" aria-pressed="${state.hard}">${escape(t("hard", "Hard"))}</button>
+      <span class="${NS}-modal__settings-spacer" aria-hidden="true"></span>
+      <button type="button" class="${NS}-modal__icon-button${state.muted ? " is-muted" : " is-active"}" data-sound data-tooltip="${soundLabel}" aria-label="${soundLabel}" aria-pressed="${!state.muted}">${icon("sound")}</button>
+      <button type="button" class="${NS}-modal__icon-button" data-panel-toggle="effects" data-tooltip="${escape(t("effects_label", "Effects"))}" aria-label="${escape(t("effects_label", "Effects"))}" aria-controls="${modalId}-effects-panel" aria-expanded="false">${icon("sliders")}</button>
       </div>
       <div id="${modalId}-mode-panel" class="${NS}-modal__settings-panel" data-settings-panel="mode" data-open="false" hidden><strong>${escape(t("mode_label", "Mode"))}</strong><div class="${NS}-modal__choice-grid">${groups}</div></div>
       <div id="${modalId}-language-panel" class="${NS}-modal__settings-panel" data-settings-panel="language" data-open="false" hidden><strong>${escape(t("language_label", "Language"))}</strong><div class="${NS}-modal__choice-grid"><button type="button" class="${NS}-modal__choice${state.language === "zh" ? " is-active" : ""}" data-language="zh">${icon("globe")}<span>中文</span></button><button type="button" class="${NS}-modal__choice${state.language === "en" ? " is-active" : ""}" data-language="en">${icon("globe")}<span>English</span></button></div></div>
       <div id="${modalId}-effects-panel" class="${NS}-modal__settings-panel ${NS}-modal__settings-panel--effects" data-settings-panel="effects" data-open="false" hidden><strong>${escape(t("effects_label", "Effects"))}</strong><div class="${NS}-modal__effect-list">${effects}</div></div>
       </div>
-      <div class="${NS}-modal__stage"><div class="${NS}-modal__flow"><div class="${NS}-modal__flow-meta"><span class="${NS}-modal__countdown" data-countdown aria-hidden="true">${state.duration}</span><strong>${escape(t("flow_label", "WORD FLOW"))}</strong><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div><div class="${NS}-modal__flow-rail" data-flow-rail><div class="${NS}-modal__flow-track" data-flow-track role="progressbar" aria-label="${escape(t("flow_meter", "Flow meter"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-flow-meter></i><span data-space-wave></span></div><span class="${NS}-modal__meter-head" data-meter-head aria-hidden="true"></span></div></div>
-      <span class="${NS}-modal__cursor" data-cursor data-ready="false" aria-hidden="true"></span><div class="${NS}-modal__text" tabindex="0" role="textbox" aria-readonly="true" aria-label="${escape(t("hint", "Type the text above. Backspace works."))}"></div><span class="${NS}-modal__impact-layer" data-impact-layer aria-hidden="true"></span><span class="${NS}-sr-only" data-batch-status aria-live="polite"></span>
-      <div class="${NS}-modal__stats"><div class="${NS}-modal__stat"><strong data-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__stat"><strong data-accuracy>100%</strong><span>${escape(t("accuracy", "accuracy"))} · <b data-errors>0</b> ${escape(t("errors", "errors"))}</span></div><div class="${NS}-modal__stat"><strong data-time>30 sec</strong><span>${escape(t("best", "best"))}: <b data-best>${escape(t("no_score", "No score yet"))}</b></span></div>
-      <button type="button" class="${NS}-modal__restart" data-start aria-label="${escape(t("restart", "Reset"))}">${icon("restart")}<span>${escape(t("restart", "Reset"))}</span><kbd>Tab ↵</kbd></button></div>
-      </div><p class="${NS}-modal__hint">${escape(t("ready", "Start typing directly"))}</p>
-      <div class="${NS}-modal__result" data-result data-open="false" role="dialog" aria-modal="true" aria-labelledby="${modalId}-result-title" hidden><div class="${NS}-modal__result-card">
+      <p class="${NS}-modal__mobile-note">${escape(t("mobile_note", "Typing practice needs a physical keyboard. Open this page on a computer."))}</p>
+      <div class="${NS}-modal__stage">
+      <div class="${NS}-modal__live"><div class="${NS}-modal__live-clock"><strong data-countdown>${state.duration}</strong><span>${escape(t("seconds", "sec"))}</span></div><div class="${NS}-modal__stat"><strong data-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__stat"><strong data-accuracy>100%</strong><span>${escape(t("accuracy", "accuracy"))}</span></div><span class="${NS}-sr-only"><b data-errors>0</b> ${escape(t("errors", "errors"))} · <b data-time></b> · ${escape(t("best", "best"))} <b data-best></b></span>
+      <div class="${NS}-modal__flow-meta"><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span aria-hidden="true">·</span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div></div>
+      <div class="${NS}-modal__flow-rail" data-flow-rail><div class="${NS}-modal__flow-track" data-flow-track role="progressbar" aria-label="${escape(t("flow_meter", "Flow meter"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-flow-meter></i><span data-space-wave></span></div><span class="${NS}-modal__meter-head" data-meter-head aria-hidden="true"></span></div>
+      <div class="${NS}-modal__board"><span class="${NS}-modal__cursor" data-cursor data-ready="false" aria-hidden="true"></span><div class="${NS}-modal__text" tabindex="0" role="textbox" aria-readonly="true" aria-label="${escape(t("hint", "Type the text above. Backspace works."))}"></div>
+      <div class="${NS}-modal__result" data-result data-open="false" role="region" aria-labelledby="${modalId}-result-title" hidden>
       <div class="${NS}-modal__result-head"><span data-final-context>${escape(t("finished", "Run complete"))}</span><span data-final-best></span></div>
-      <div class="${NS}-modal__result-metrics"><div class="is-main"><span>${escape(t("wpm", "WPM"))}</span><strong id="${modalId}-result-title" data-final-wpm>0</strong></div><div><span>${escape(t("accuracy", "accuracy"))}</span><b data-final-accuracy>100%</b></div><div><span><abbr title="${escape(t("raw_hint", "Speed counting every key, mistakes included"))}">${escape(t("raw", "raw"))}</abbr></span><b data-final-raw>0</b></div><div><span><abbr title="${escape(t("consistency_hint", "How steady your speed was from second to second"))}">${escape(t("consistency", "consistency"))}</abbr></span><b data-final-consistency>—</b></div></div>
-      <figure class="${NS}-modal__result-chart"><svg data-final-chart viewBox="0 0 544 150" role="img"></svg><figcaption><span><i class="is-wpm"></i>${escape(t("wpm", "WPM"))}</span><span><i class="is-raw"></i>${escape(t("raw", "raw"))}</span><span><b class="is-error">×</b><span data-final-errors></span></span><span class="is-end" data-final-streak></span></figcaption></figure>
-      <div class="${NS}-modal__result-note" data-result-note hidden></div><button type="button" class="${NS}-modal__result-restart" data-start data-result-restart>${icon("restart")}<span data-restart-label>${escape(t("next", "Next run"))}</span><kbd>Enter</kbd></button></div></div>
+      <div class="${NS}-modal__result-metrics"><div class="is-main"><strong id="${modalId}-result-title" data-final-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div><b data-final-accuracy>100%</b><span>${escape(t("accuracy", "accuracy"))}</span></div><div><b data-final-raw>0</b><span><abbr title="${escape(t("raw_hint", "Speed counting every key, mistakes included"))}">${escape(t("raw", "raw"))}</abbr></span></div><div><b data-final-consistency>—</b><span><abbr title="${escape(t("consistency_hint", "How steady your speed was from second to second"))}">${escape(t("consistency", "consistency"))}</abbr></span></div><div><b data-final-combo>×0</b><span>${escape(t("result_combo", "best combo"))}</span></div></div>
+      <figure class="${NS}-modal__result-chart"><svg data-final-chart viewBox="0 0 880 170" role="img"></svg><figcaption><span><i class="is-wpm"></i>${escape(t("wpm", "WPM"))}</span><span><i class="is-raw"></i>${escape(t("raw", "raw"))}</span><span><b class="is-error">×</b><span data-final-errors></span></span></figcaption></figure>
+      <div class="${NS}-modal__result-note" data-result-note hidden></div>
+      </div></div>
+      <span class="${NS}-modal__impact-layer" data-impact-layer aria-hidden="true"></span><span class="${NS}-sr-only" data-batch-status aria-live="polite"></span>
+      </div>
+      <div class="${NS}-modal__footer"><button type="button" class="${NS}-modal__restart" data-start aria-label="${escape(t("restart", "Reset"))}">${icon("restart")}<span data-restart-label>${escape(t("restart", "Reset"))}</span><kbd>Tab</kbd><kbd>Enter</kbd></button>
+      <p class="${NS}-modal__hint">${escape(t("ready", "Start typing directly"))}</p></div>
     </section>`;
   }
 
@@ -1134,14 +1159,14 @@ export default apiInitializer((api) => {
         root.querySelectorAll("[data-group]").forEach((el) => el.classList.toggle("is-active", el === target));
         root.querySelectorAll("[data-language]").forEach((el) => el.classList.toggle("is-active", el.dataset.language === state.language));
         root.querySelector("[data-current-group]").textContent = t(`group_${state.group}`, chineseGroups[state.group].label);
-        root.querySelector("[data-current-language]").textContent = "中";
+        root.querySelector("[data-current-language]").textContent = languageName();
         closeSettingPanels();
         reset();
       }
       if (target.matches("[data-language]")) {
         state.language = target.dataset.language;
         root.querySelectorAll("[data-language]").forEach((el) => el.classList.toggle("is-active", el.dataset.language === state.language));
-        root.querySelector("[data-current-language]").textContent = state.language === "zh" ? "中" : "EN";
+        root.querySelector("[data-current-language]").textContent = languageName();
         closeSettingPanels();
         reset();
       }
@@ -1155,7 +1180,6 @@ export default apiInitializer((api) => {
         const id = target.dataset.effect;
         state.effects[id] = !state.effects[id];
         writeStorage(effectStorageKey, JSON.stringify(state.effects));
-        root.querySelector("[data-current-effects]").textContent = String(enabledEffectCount());
         renderFlow();
       }
       if (!target.matches("[data-effect]")) root.querySelector(`.${NS}-modal__text`)?.focus({ preventScroll: true });
@@ -1177,7 +1201,6 @@ export default apiInitializer((api) => {
     state.open = false;
     board.kind = null;
     board.seq += 1;
-    document.querySelector(`#${NS}-page .${NS}-backdrop`)?.remove();
     document.getElementById(modalId)?.remove();
     document.getElementById(`${NS}-page`)?.remove();
     document.body.classList.remove(`${NS}-route`);
