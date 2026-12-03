@@ -1263,12 +1263,12 @@ body.ig-desktop-app .moaclab-typing-board {
     0 0 16px color-mix(in srgb, var(--typing-accent) 30%, transparent);
   // From the cap height to just under the baseline of the 30px pinyin.
   height: calc(var(--cursor-h, 0px) - 16px);
-  transform: translate3d(calc(var(--cursor-x, 0px) - 3px), calc(var(--cursor-y, 0px) + 9px), 0);
+  transform: translate3d(calc(var(--cursor-x, 0px) - 4px), calc(var(--cursor-y, 0px) + 9px), 0);
+  // Glide without overshoot; the height is fixed per row so it never bobs.
   transition:
-    transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.15),
-    height 120ms ease-out,
+    transform 120ms cubic-bezier(0.25, 0.8, 0.3, 1),
     opacity 160ms ease-out;
-  width: 2.5px;
+  width: 4px;
   z-index: 2;
 }
 

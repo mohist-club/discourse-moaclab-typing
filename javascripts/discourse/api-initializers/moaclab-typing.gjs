@@ -430,10 +430,9 @@ export default apiInitializer((api) => {
     // The word area stays calm: only the cursor reports a mistake.
     if (!correct) {
       cursor?.animate([
-        { background: "var(--danger, #ed4956)", boxShadow: "0 0 10px color-mix(in srgb, var(--danger, #ed4956) 70%, transparent)", translate: "-2px 0" },
-        { background: "var(--danger, #ed4956)", translate: "2px 0", offset: .35 },
-        { translate: "0 0" },
-      ], { duration: 280, easing: "ease-out" });
+        { background: "var(--danger, #ed4956)", boxShadow: "0 0 10px color-mix(in srgb, var(--danger, #ed4956) 70%, transparent)" },
+        {},
+      ], { duration: 320, easing: "ease-out" });
       rail?.animate([
         { translate: "0 0", filter: "none" },
         { translate: "-3px 0", filter: "hue-rotate(160deg) saturate(2)", offset: .25 },
@@ -445,7 +444,6 @@ export default apiInitializer((api) => {
 
     const isBurstBeat = state.streak >= 4 && state.streak % 4 === 0;
     if (state.effects.pinyinBump) {
-      cursor?.animate([{ scale: "1 1.12" }, { scale: "1 1" }], { duration: 140, easing: "ease-out" });
       headDot?.animate([
         { scale: "1" },
         { scale: isBurstBeat ? "2.1" : "1.6", offset: .3 },
