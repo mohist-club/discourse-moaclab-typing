@@ -1510,7 +1510,7 @@ body.ig-desktop-app .moaclab-typing-board {
 }
 
 .moaclab-typing-board__body--stats { max-width: 888px; }
-.moaclab-typing-board__body--leaderboard { max-width: 1120px; }
+.moaclab-typing-board__body--leaderboard { max-width: 880px; }
 
 .moaclab-typing-board h1 { font-size: 22px; font-weight: 600; margin: 0; }
 .moaclab-typing-board h2 { font-size: 14px; font-weight: 600; margin: 0; }
@@ -1689,65 +1689,72 @@ body.ig-desktop-app .moaclab-typing-board {
   width: 100%;
 }
 
-.moaclab-typing-board__layout {
-  align-items: flex-start;
+// Leaderboard: one 880 column like the practice page.
+.moaclab-typing-board__main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.moaclab-typing-board__lb-head {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 32px;
+  gap: 12px 24px;
+  justify-content: space-between;
 }
 
-.moaclab-typing-board__aside { display: flex; flex: 0 0 220px; flex-direction: column; gap: 16px; }
-.moaclab-typing-board__main { display: flex; flex: 999 1 560px; flex-direction: column; gap: 14px; min-width: 0; }
-.moaclab-typing-board__main h1 { font-size: 32px; font-weight: 700; }
+.moaclab-typing-board__lb-head h1 { font-size: 28px; font-weight: 700; line-height: 36px; }
+.moaclab-typing-board__durations button { font-size: 13px; min-height: 32px; padding: 0 14px; }
 
-.moaclab-typing-board__picker {
-  border: 1px solid var(--typing-line);
-  border-radius: 14px;
-  display: grid;
-  gap: 2px;
-  padding: 8px;
+.moaclab-typing-board__avatar {
+  border-radius: 50%;
+  flex: 0 0 var(--size, 28px);
+  height: var(--size, 28px);
+  object-fit: cover;
+  width: var(--size, 28px);
 }
 
-.moaclab-typing-board__picker button {
+.moaclab-typing-board__avatar.is-guest {
   align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 10px;
-  color: var(--typing-subtle);
-  cursor: pointer;
-  display: flex;
-  font-size: 14px;
-  font-weight: 600;
-  gap: 10px;
-  min-height: 40px;
-  padding: 0 12px;
-  text-align: left;
+  background: var(--typing-line);
+  color: var(--typing-muted);
+  display: inline-flex;
+  justify-content: center;
 }
 
-.moaclab-typing-board__picker svg { height: 16px; width: 16px; }
-.moaclab-typing-board__picker button.is-active { background: var(--typing-line); color: var(--typing-ink); }
+.moaclab-typing-board__avatar.is-guest svg { height: 62%; width: 62%; }
 
 .moaclab-typing-board__me {
+  align-items: center;
   background: var(--typing-soft);
   border-radius: 14px;
-  display: grid;
-  font-size: 12px;
-  gap: 6px;
-  padding: 14px 16px;
+  display: flex;
+  gap: 14px;
+  min-height: 64px;
+  padding: 12px 12px 12px 16px;
 }
 
-.moaclab-typing-board__me > span { color: var(--typing-muted); }
-.moaclab-typing-board__me strong { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.moaclab-typing-board__me .moaclab-typing-board__avatar { --size: 36px; }
+.moaclab-typing-board__me-text { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.moaclab-typing-board__me-text small { color: var(--typing-muted); font-size: 12px; }
+.moaclab-typing-board__me-text div { align-items: baseline; color: var(--typing-muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 10px; }
+.moaclab-typing-board__me-text strong { color: var(--typing-ink); font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.moaclab-typing-board__me-login { color: var(--typing-accent); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.moaclab-typing-board__me-login:hover { text-decoration: underline; }
+.moaclab-typing-board__me .moaclab-typing-board__ghost,
+.moaclab-typing-board__me .moaclab-typing-board__button { flex: 0 0 auto; min-height: 40px; padding: 0 16px; width: auto; }
+
+@media (max-width: 640px) {
+  .moaclab-typing-board__me { flex-wrap: wrap; }
+  .moaclab-typing-board__me-login { order: 3; }
+}
 
 .moaclab-typing-board__meta {
   align-items: center;
-  border-top: 1px solid var(--typing-line);
   color: var(--typing-muted);
   display: flex;
+  flex-wrap: wrap;
   font-size: 12px;
-  gap: 12px;
+  gap: 8px 12px;
   justify-content: space-between;
-  padding-top: 14px;
+  line-height: 18px;
 }
 
 .moaclab-typing-board__pager { align-items: center; display: flex; gap: 6px; }
@@ -1779,7 +1786,6 @@ body.ig-desktop-app .moaclab-typing-board {
 .moaclab-typing-board__ranking td:last-child { border-radius: 0 10px 10px 0; padding-right: 16px; }
 .moaclab-typing-board__ranking .is-rank { font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; width: 56px; }
 .moaclab-typing-board__user { align-items: center; display: flex; gap: 10px; }
-.moaclab-typing-board__user img { border-radius: 50%; flex: 0 0 28px; height: 28px; width: 28px; }
 
 .moaclab-typing-board__user em {
   background: color-mix(in srgb, var(--typing-accent) 12%, var(--secondary, #fff));
@@ -1794,7 +1800,6 @@ body.ig-desktop-app .moaclab-typing-board {
 .moaclab-typing-board__when { display: inline-grid; gap: 2px; justify-items: end; }
 .moaclab-typing-board__when small { color: var(--typing-muted); font-size: 11px; }
 
-.moaclab-typing-board__picker button:focus-visible,
 .moaclab-typing-board__segmented button:focus-visible,
 .moaclab-typing-board__pager button:focus-visible,
 .moaclab-typing-board__ghost:focus-visible,
@@ -1834,4 +1839,20 @@ body.ig-desktop-app .moaclab-typing-board {
 .moaclab-typing-board abbr {
   cursor: help;
   text-decoration: none;
+}
+
+.moaclab-typing-board__ranking th,
+.moaclab-typing-board__user em { white-space: nowrap; }
+
+// Phones: keep rank, user, WPM, accuracy and date.
+@media (max-width: 640px) {
+  .moaclab-typing-board__ranking th:nth-child(5),
+  .moaclab-typing-board__ranking th:nth-child(6),
+  .moaclab-typing-board__ranking td:nth-child(5),
+  .moaclab-typing-board__ranking td:nth-child(6) { display: none; }
+  .moaclab-typing-board__ranking td { padding: 10px 8px; }
+  .moaclab-typing-board__ranking td:first-child { padding-left: 10px; }
+  .moaclab-typing-board__ranking td:last-child { padding-right: 10px; }
+  .moaclab-typing-board__ranking .is-rank { width: 36px; }
+  .moaclab-typing-board__when { white-space: nowrap; }
 }
