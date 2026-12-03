@@ -2,6 +2,10 @@
 
 一个安装到 Discourse 的 Theme Component，通过 `/typing` 进入打字练习页面。页面路由由轻量配套插件 `discourse-moaclab-tools` 注册；侧栏入口默认不自动添加，可通过组件开关或 Discourse 后台导航菜单维护。
 
+## 3.2.1
+
+- 桌面客户端里 `/typing`、`/typing/stats`、`/typing/leaderboard` 顶部的标签栏和侧栏开关被隐藏，只剩空白。原因是页面隐藏 `#main-outlet` 里其他内容时，把主题渲染在同一处的客户端标签栏也一起藏了；现在排除 `.ig-app-toolbar`、`.ig-app-sidehead`、`.ig-app-scrollbar`。
+
 ## 3.2.0
 
 练习页改版，网页和桌面客户端用同一套版式：
