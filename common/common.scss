@@ -327,84 +327,113 @@ body.moaclab-typing-route #main-outlet-wrapper #main-outlet > #moaclab-typing-pa
   position: relative;
 }
 
-// Glowing head that rides the end of the filled meter; keystroke sparks start here.
-.moaclab-typing-modal__meter-head {
-  background: color-mix(in srgb, var(--typing-accent) 45%, white);
-  border-radius: 50%;
-  box-shadow:
-    0 0 10px var(--typing-accent),
-    0 0 24px color-mix(in srgb, var(--typing-accent) 55%, transparent);
-  height: 9px;
-  left: var(--flow-fill, 0%);
-  opacity: min(1, calc(var(--flow-glow, 0) * 1.6));
-  pointer-events: none;
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  transition: left 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out;
-  width: 9px;
-}
-
+// The flow line: a 3px track; the fill brightens toward its head and blooms
+// as flow builds. Light only ever travels inside the fill, so the line never
+// looks broken.
 .moaclab-typing-modal__flow-track {
-  background: var(--typing-line);
+  background: var(--typing-soft);
   border-radius: 999px;
-  height: calc(5px + var(--flow-glow, 0) * 3px);
+  height: 3px;
   overflow: hidden;
   position: relative;
 }
 
 .moaclab-typing-modal__flow-track > i {
-  background: linear-gradient(90deg, var(--typing-accent), color-mix(in srgb, var(--typing-accent) 72%, white));
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--typing-accent) 55%, var(--secondary, #fff)),
+    var(--typing-accent) 55%,
+    color-mix(in srgb, var(--typing-accent) 70%, #7ee8ff));
+  background-size: 200% 100%;
   border-radius: inherit;
   display: block;
   height: 100%;
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+// The pulse after a clean word: a short streak of light, moved by JS from
+// the start of the line to the head.
 .moaclab-typing-modal__flow-track > span {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--typing-accent) 70%, white), transparent);
-  inset: -3px 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, #7ee8ff 75%, white), transparent);
+  height: 100%;
+  left: 0;
   opacity: 0;
-  position: absolute;
-  transform: scaleX(.04);
-  transform-origin: center;
-}
-
-// Glow grows with the meter; overdrive adds a constant sheen and a stronger halo.
-.moaclab-typing-modal__flow-track {
-  box-shadow: 0 0 calc(var(--flow-glow, 0) * 22px) color-mix(in srgb, var(--typing-accent) 40%, transparent);
-  transition: box-shadow 240ms ease-out;
-}
-
-.moaclab-typing-modal.is-flow-hot .moaclab-typing-modal__flow-track {
-  box-shadow: 0 0 22px color-mix(in srgb, var(--typing-accent) 42%, transparent);
-}
-
-.moaclab-typing-modal.is-overdrive .moaclab-typing-modal__flow-track {
-  box-shadow:
-    0 0 24px color-mix(in srgb, var(--typing-accent) 48%, transparent),
-    0 0 58px color-mix(in srgb, var(--typing-accent) 26%, transparent);
-}
-
-.moaclab-typing-modal.is-overdrive .moaclab-typing-modal__flow-track > i {
-  filter: saturate(1.3) brightness(1.15);
-}
-
-.moaclab-typing-modal.is-overdrive .moaclab-typing-modal__flow-track::after {
-  animation: moaclab-typing-overdrive-sheen 1.1s linear infinite;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, white 70%, transparent), transparent);
-  content: "";
-  inset: 0;
   pointer-events: none;
   position: absolute;
-  width: 30%;
+  top: 0;
+  width: 72px;
 }
 
-@keyframes moaclab-typing-overdrive-sheen {
-  from { transform: translateX(-110%); }
-  to { transform: translateX(380%); }
+// Bloom under the line, growing with the meter.
+.moaclab-typing-modal__flow-rail::before {
+  background: var(--typing-accent);
+  border-radius: 999px;
+  content: "";
+  filter: blur(8px);
+  height: 6px;
+  left: 0;
+  opacity: calc(var(--flow-glow, 0) * .45);
+  pointer-events: none;
+  position: absolute;
+  top: -1.5px;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out;
+  width: var(--flow-fill, 0%);
+}
+
+// Head: a bright core with a soft halo that rides the end of the fill;
+// keystroke sparks start here.
+.moaclab-typing-modal__meter-head {
+  background: white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--typing-accent),
+    0 0 10px 2px color-mix(in srgb, var(--typing-accent) 70%, transparent),
+    0 0 24px 4px color-mix(in srgb, var(--typing-accent) 30%, transparent);
+  height: 6px;
+  left: var(--flow-fill, 0%);
+  opacity: min(1, calc(var(--flow-glow, 0) * 3));
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transition: left 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out;
+  width: 6px;
+}
+
+.moaclab-typing-modal.is-flow-hot .moaclab-typing-modal__flow-track > i {
+  animation: moaclab-typing-flow-shimmer 2.4s linear infinite;
+}
+
+// Overdrive: the fill shimmers faster, the bloom deepens and the head breathes.
+.moaclab-typing-modal.is-overdrive {
+  .moaclab-typing-modal__flow-track > i {
+    animation-duration: 1s;
+    filter: saturate(1.25) brightness(1.08);
+  }
+
+  .moaclab-typing-modal__flow-rail::before {
+    filter: blur(10px);
+    opacity: .7;
+  }
+
+  .moaclab-typing-modal__meter-head {
+    animation: moaclab-typing-head-breathe 900ms ease-in-out infinite;
+  }
+}
+
+@keyframes moaclab-typing-flow-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@keyframes moaclab-typing-head-breathe {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--typing-accent),
+      0 0 14px 4px color-mix(in srgb, var(--typing-accent) 80%, transparent),
+      0 0 34px 8px color-mix(in srgb, var(--typing-accent) 35%, transparent);
+  }
 }
 
 .moaclab-typing-modal__float-label {
@@ -1178,16 +1207,6 @@ body.ig-desktop-app .moaclab-typing-board {
   margin-top: 10px;
 }
 
-.moaclab-typing-modal__flow-track {
-  background: var(--typing-soft);
-  height: calc(2px + var(--flow-glow, 0) * 1px);
-}
-
-.moaclab-typing-modal__meter-head {
-  height: 7px;
-  width: 7px;
-}
-
 .moaclab-typing-modal__text {
   --typing-row-gap: 20px;
   margin-top: 32px;
@@ -1237,11 +1256,31 @@ body.ig-desktop-app .moaclab-typing-board {
 }
 
 .moaclab-typing-modal__cursor {
-  border-radius: 2px;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--typing-accent) 45%, transparent);
-  height: calc(var(--cursor-h, 0px) - 10px);
-  transform: translate3d(calc(var(--cursor-x, 0px) - 2px), calc(var(--cursor-y, 0px) + 5px), 0);
-  width: 3px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--typing-accent) 70%, #7ee8ff), var(--typing-accent));
+  border-radius: 999px;
+  box-shadow:
+    0 0 6px color-mix(in srgb, var(--typing-accent) 70%, transparent),
+    0 0 16px color-mix(in srgb, var(--typing-accent) 30%, transparent);
+  // From the cap height to just under the baseline of the 30px pinyin.
+  height: calc(var(--cursor-h, 0px) - 16px);
+  transform: translate3d(calc(var(--cursor-x, 0px) - 3px), calc(var(--cursor-y, 0px) + 9px), 0);
+  transition:
+    transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.15),
+    height 120ms ease-out,
+    opacity 160ms ease-out;
+  width: 2.5px;
+  z-index: 2;
+}
+
+// Waiting for the first key (or paused with Esc): a soft, slow blink.
+.moaclab-typing-modal:not(.is-focus, .is-finished) .moaclab-typing-modal__cursor[data-ready="true"] {
+  animation: moaclab-typing-caret-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes moaclab-typing-caret-blink {
+  0%, 45% { opacity: 1; }
+  70%, 90% { opacity: .15; }
+  100% { opacity: 1; }
 }
 
 .moaclab-typing-modal__footer {

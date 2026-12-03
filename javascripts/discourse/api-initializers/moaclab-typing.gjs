@@ -403,14 +403,21 @@ export default apiInitializer((api) => {
     }
   }
 
-  // A bright pulse that runs along the filled meter (word completed, perfect row).
+  // A streak of light that runs along the filled part of the meter, from its
+  // start to the head (word completed, perfect row).
   function meterSweep(root, strong = false) {
     const flare = root.querySelector("[data-space-wave]");
-    flare?.animate([
-      { opacity: 0, transform: "translateX(-60%) scaleX(.12)" },
-      { opacity: strong ? 1 : .8, transform: "translateX(0) scaleX(.5)", offset: .45 },
-      { opacity: 0, transform: "translateX(60%) scaleX(.16)" },
-    ], { duration: strong ? 520 : 340, easing: "cubic-bezier(.22,1,.36,1)" });
+    const track = root.querySelector("[data-flow-track]");
+    if (!flare || !track) return;
+    const fill = state.effects.awesomenessBoost ? Math.min(1, state.flowPower / 100) : 1;
+    const end = track.clientWidth * fill - flare.offsetWidth / 2;
+    if (end <= 0) return;
+    flare.animate([
+      { opacity: 0, transform: `translateX(${-flare.offsetWidth}px)` },
+      { opacity: strong ? 1 : .85, offset: .2 },
+      { opacity: strong ? 1 : .85, offset: .8 },
+      { opacity: 0, transform: `translateX(${end}px)` },
+    ], { duration: Math.min(strong ? 640 : 460, 220 + end * .5), easing: "cubic-bezier(.45,0,.2,1)" });
   }
 
   function triggerKeystrokeFeedback({ index, char, correct }) {
@@ -422,7 +429,11 @@ export default apiInitializer((api) => {
 
     // The word area stays calm: only the cursor reports a mistake.
     if (!correct) {
-      cursor?.animate([{ backgroundColor: "#d33d35" }, {}], { duration: 260, easing: "ease-out" });
+      cursor?.animate([
+        { background: "var(--danger, #ed4956)", boxShadow: "0 0 10px color-mix(in srgb, var(--danger, #ed4956) 70%, transparent)", translate: "-2px 0" },
+        { background: "var(--danger, #ed4956)", translate: "2px 0", offset: .35 },
+        { translate: "0 0" },
+      ], { duration: 280, easing: "ease-out" });
       rail?.animate([
         { translate: "0 0", filter: "none" },
         { translate: "-3px 0", filter: "hue-rotate(160deg) saturate(2)", offset: .25 },
@@ -434,6 +445,7 @@ export default apiInitializer((api) => {
 
     const isBurstBeat = state.streak >= 4 && state.streak % 4 === 0;
     if (state.effects.pinyinBump) {
+      cursor?.animate([{ scale: "1 1.12" }, { scale: "1 1" }], { duration: 140, easing: "ease-out" });
       headDot?.animate([
         { scale: "1" },
         { scale: isBurstBeat ? "2.1" : "1.6", offset: .3 },
