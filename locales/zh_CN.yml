@@ -48,6 +48,7 @@ zh_CN:
     effect_space: "空格反馈"
     effect_space_description: "敲击空格时空格键弹起，打完一个词时气势条闪过一道光。"
     perfect_row: "完美一行"
+    clean_rows: "连续 %{count} 行无错"
     overdrive: "气势全开"
     tab_practice: "练习"
     tab_stats: "我的统计"

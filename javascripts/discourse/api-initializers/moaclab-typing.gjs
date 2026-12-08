@@ -56,6 +56,15 @@ export default apiInitializer((api) => {
   }
   const reducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const comboMilestones = [10, 25, 50, 100, 150, 200, 300, 400, 500];
+  // Energy meter, tuned like a rhythm game: every correct key adds a fixed
+  // amount, a mistake takes a share away, and the meter drains when you stop.
+  const POWER_GAIN = 1.95;
+  const SUSTAIN_AT = 92;
+  const SUSTAIN_PULSE_EVERY = 8;
+  const OVERDRIVE_ON = 98;
+  const OVERDRIVE_OFF = 84;
+  const mistakePower = (power) => Math.max(0, power * .915 - .9);
+  const backspacePower = (power) => Math.max(0, power * .88 - 2.4);
   const escape = (value) => String(value || "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const iconPaths = {
     restart: '<path d="M20 11a8 8 0 1 1-2.34-5.66L20 8M20 3v5h-5"/>',
@@ -116,7 +125,7 @@ export default apiInitializer((api) => {
     }
   };
   const languageName = () => (state.language === "zh" ? "中文" : "English");
-  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, runBestStreak: 0, tokenPromise: null, runSeq: 0, samples: emptySamples(defaultDuration), focus: false, focusPointer: null };
+  const state = { open: false, duration: defaultDuration, rows: rowCount, columns: getColumnCount(), group: "random", language: "zh", hard: false, tokens: [], target: "", display: "", pinyin: "", typed: "", running: false, finished: false, startedAt: 0, elapsed: 0, correct: 0, total: 0, muted: true, timer: null, audio: null, streak: 0, bestStreak: Number(readStorage(flowBestKey, "0")) || 0, flowPower: 0, lastInputAt: 0, cadence: 0, effects: loadEffects(), resizeFrame: null, mistakeTokens: new Set(), celebratedRows: new Set(), restartArmed: false, overdrive: false, cleanRows: 0, sustainHits: 0, runBestStreak: 0, tokenPromise: null, runSeq: 0, samples: emptySamples(defaultDuration), focus: false, focusPointer: null };
   let routeObserver = null;
   let reconcileFrame = null;
   let layoutObserver = null;
@@ -334,7 +343,10 @@ export default apiInitializer((api) => {
     root.classList.toggle("is-flow-hot", state.effects.awesomenessBoost && state.flowPower >= 70);
     root.style.setProperty("--flow-glow", String(state.effects.awesomenessBoost ? state.flowPower / 100 : 0));
     root.style.setProperty("--flow-fill", `${state.effects.awesomenessBoost ? state.flowPower : 0}%`);
-    const overdrive = state.effects.awesomenessBoost && overdriveActive(state.flowPower, state.overdrive);
+    const sustained = state.effects.awesomenessBoost && state.flowPower >= SUSTAIN_AT;
+    root.classList.toggle("is-flow-sustain", sustained);
+    if (!sustained) state.sustainHits = 0;
+    const overdrive = state.effects.awesomenessBoost && overdriveActive(state.flowPower, state.overdrive, OVERDRIVE_ON, OVERDRIVE_OFF);
     if (overdrive !== state.overdrive) {
       state.overdrive = overdrive;
       root.classList.toggle("is-overdrive", overdrive);
@@ -354,6 +366,7 @@ export default apiInitializer((api) => {
       requestAnimationFrame(() => { status.textContent = t("overdrive", "Overdrive"); });
     }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    powerBurst(root);
     const track = root.querySelector("[data-flow-track]");
     const stage = root.querySelector(`.${NS}-modal__stage`);
     const layer = root.querySelector("[data-impact-layer]");
@@ -380,6 +393,77 @@ export default apiInitializer((api) => {
       ], { duration: 460, delay: shardIndex * 12, easing: "cubic-bezier(.22,1,.36,1)" });
       animation.finished.then(() => shard.remove(), () => shard.remove());
     });
+  }
+
+  // A one-shot element in the impact layer, removed when its CSS animation is done.
+  function impact(root, className, style, ms) {
+    const layer = root.querySelector("[data-impact-layer]");
+    if (!layer) return null;
+    const el = document.createElement("span");
+    el.className = className;
+    Object.entries(style || {}).forEach(([key, value]) => el.style.setProperty(key, value));
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), ms);
+    return el;
+  }
+
+  // Light that runs along the meter and washes down over the words.
+  function powerWave(root, big = false) {
+    const rail = root.querySelector("[data-flow-rail]");
+    const stage = root.querySelector(`.${NS}-modal__stage`);
+    if (!rail || !stage) return;
+    const top = rail.getBoundingClientRect().top - stage.getBoundingClientRect().top;
+    impact(root, `${NS}-modal__wave${big ? " is-big" : ""}`, { "--wave-top": `${top}px` }, big ? 1250 : 980);
+  }
+
+  function quake(el) {
+    if (!el) return;
+    el.classList.remove("is-quake");
+    void el.offsetWidth;
+    el.classList.add("is-quake");
+  }
+
+  // Overdrive and runs of clean rows: a big wave, a slanted flash and beams
+  // thrown from the meter across the stage; the live numbers jolt in turn.
+  function powerBurst(root) {
+    if (!state.effects.awesomenessBoost || reducedMotion()) return;
+    quake(root.querySelector(`.${NS}-modal__live`));
+    powerWave(root, true);
+    impact(root, `${NS}-modal__flash`, null, 1000);
+    const rail = root.querySelector("[data-flow-rail]");
+    const stage = root.querySelector(`.${NS}-modal__stage`);
+    const layer = root.querySelector("[data-impact-layer]");
+    if (!rail || !stage || !layer) return;
+    const stageBox = stage.getBoundingClientRect();
+    const top = rail.getBoundingClientRect().top - stageBox.top;
+    const width = stageBox.width;
+    const height = Math.max(120, stageBox.height - top);
+    [[-.42, .18, -8], [.36, .16, 8], [-.32, .34, 12], [.31, .35, -12], [-.1, .47, -4], [.12, .48, 4], [-.5, .07, -4], [.48, .08, 4], [-.44, .27, 10], [.42, .28, -10], [-.24, .42, 16], [.24, .42, -16]].forEach(([x, y, r], i) => {
+      const beam = document.createElement("i");
+      beam.className = `${NS}-modal__beam`;
+      beam.style.left = "50%";
+      beam.style.top = `${top}px`;
+      layer.appendChild(beam);
+      const animation = beam.animate([
+        { opacity: 0, transform: `translate(0, 0) rotate(${r}deg) scaleX(.2)` },
+        { opacity: 1, offset: .2 },
+        { opacity: 0, transform: `translate(${x * width}px, ${y * height * 1.6}px) rotate(${r}deg) scaleX(1)` },
+      ], { duration: 760, delay: i * 14, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" });
+      animation.finished.then(() => beam.remove(), () => beam.remove());
+    });
+  }
+
+  function setCleanChip(root, count) {
+    const chip = root?.querySelector("[data-clean-chip]");
+    if (!chip) return;
+    if (!count || !state.effects.awesomenessBoost) {
+      chip.classList.remove("is-on");
+      return;
+    }
+    chip.textContent = count > 1 ? t("clean_rows", "%{count} clean rows", { count }) : t("perfect_row", "Perfect row");
+    chip.classList.remove("is-on");
+    void chip.offsetWidth;
+    chip.classList.add("is-on");
   }
 
   // Where the filled part of the flow meter ends, in stage coordinates.
@@ -465,14 +549,20 @@ export default apiInitializer((api) => {
       meterSparks(root, isBurstBeat ? 7 : 2, isBurstBeat ? 1.6 : .9);
     }
 
+    if (state.effects.awesomenessBoost) {
+      root.querySelector("[data-flow-track]")?.animate([
+        { transform: "scaleY(1)", filter: "brightness(1)" },
+        { transform: `scaleY(${isBurstBeat ? 2.4 : 2.1})`, filter: "brightness(1.5) saturate(1.3)", offset: .35 },
+        { transform: "scaleY(1)", filter: "brightness(1)" },
+      ], { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" });
+      quake(root.querySelector("[data-flow]"));
+      if (state.flowPower >= SUSTAIN_AT) {
+        state.sustainHits += 1;
+        if (state.sustainHits % SUSTAIN_PULSE_EVERY === 0) powerWave(root);
+      }
+    }
+
     if (state.effects.awesomenessBoost && state.streak >= 4) {
-      const meter = root.querySelector("[data-flow-meter]");
-      const progress = state.flowPower / 100;
-      meter?.animate([
-        { transform: `scaleX(${progress}) scaleY(1)` },
-        { transform: `scaleX(${progress}) scaleY(${isBurstBeat ? 2.4 : 1.6})` },
-        { transform: `scaleX(${progress}) scaleY(1)` },
-      ], { duration: isBurstBeat ? 210 : 140, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
       if (comboMilestones.includes(state.streak)) {
         const head = meterHead(root);
         // Keep the label clear of the SPACE key at the right end of the meter.
@@ -537,17 +627,48 @@ export default apiInitializer((api) => {
     document.getElementById(modalId)?.classList.remove("is-restart-armed");
   }
 
-  function celebratePerfectRow() {
+  function celebratePerfectRow(row) {
     const root = document.getElementById(modalId);
     if (!root) return;
+    state.cleanRows += 1;
+    setCleanChip(root, state.cleanRows);
     const status = root.querySelector("[data-batch-status]");
     status.textContent = "";
     requestAnimationFrame(() => { status.textContent = t("perfect_row", "Perfect row"); });
     if (!state.effects.awesomenessBoost || reducedMotion()) return;
     meterSweep(root, true);
     meterSparks(root, 10, Math.PI * 1.4);
-    const head = meterHead(root);
-    if (head) floatLabel(root, t("perfect_row", "Perfect row"), head.left + head.width / 2, head.y - 18, "is-perfect");
+    rowBand(root, row);
+    if (state.cleanRows >= 2) {
+      powerBurst(root);
+    } else {
+      quake(root.querySelector(`.${NS}-modal__live`));
+      powerWave(root);
+    }
+  }
+
+  // A band of light that runs across the words of a finished clean row.
+  function rowBand(root, row) {
+    const stage = root.querySelector(`.${NS}-modal__stage`);
+    if (!stage || !row) return;
+    const words = [...root.querySelectorAll(`.${NS}-modal__word[data-token-index]`)].filter((word) => {
+      const index = Number(word.dataset.tokenIndex);
+      return index >= row.start && index < row.end;
+    });
+    if (!words.length) return;
+    const stageBox = stage.getBoundingClientRect();
+    const first = words[0].getBoundingClientRect();
+    const last = words[words.length - 1].getBoundingClientRect();
+    const band = impact(root, `${NS}-modal__row-band`, {
+      left: `${first.left - stageBox.left - 8}px`,
+      top: `${first.top - stageBox.top - 4}px`,
+      width: `${last.right - first.left + 16}px`,
+      height: `${first.height + 8}px`,
+    }, 800);
+    band?.animate([
+      { backgroundPosition: "-60% 0", boxShadow: "inset 0 0 0 1.5px rgb(253 191 77 / 70%)" },
+      { backgroundPosition: "160% 0", boxShadow: "inset 0 0 0 1.5px rgb(253 191 77 / 0%)" },
+    ], { duration: 700, easing: "cubic-bezier(.3,.7,.2,1)", fill: "forwards" });
   }
 
   function reset() {
@@ -569,7 +690,10 @@ export default apiInitializer((api) => {
     state.streak = 0;
     state.flowPower = 0;
     state.overdrive = false;
-    document.getElementById(modalId)?.classList.remove("is-overdrive");
+    state.cleanRows = 0;
+    state.sustainHits = 0;
+    document.getElementById(modalId)?.classList.remove("is-overdrive", "is-flow-sustain");
+    setCleanChip(document.getElementById(modalId), 0);
     state.lastInputAt = 0;
     state.cadence = 0;
     state.mistakeTokens.clear();
@@ -710,8 +834,8 @@ export default apiInitializer((api) => {
     state.timer = setInterval(() => {
       state.elapsed = Date.now() - state.startedAt;
       const idleFor = state.lastInputAt ? performance.now() - state.lastInputAt : 0;
-      if (idleFor > 260) {
-        state.flowPower = Math.max(0, state.flowPower - (idleFor > 850 ? 4.2 : 1.6));
+      if (idleFor > 220) {
+        state.flowPower = Math.max(0, state.flowPower - (idleFor > 850 ? 3.2 : 1.6));
         if (idleFor > 1200) state.streak = 0;
       }
       renderStats();
@@ -743,8 +867,7 @@ export default apiInitializer((api) => {
         state.correct += 1;
         state.streak += 1;
         state.runBestStreak = Math.max(state.runBestStreak, state.streak);
-        const speedScore = interval ? Math.max(0, Math.min(100, 112 - interval / 4.5)) : 20;
-        state.flowPower = Math.min(100, state.flowPower * .72 + speedScore * .28 + (state.streak >= 10 ? 2 : 0));
+        state.flowPower = Math.min(100, state.flowPower + POWER_GAIN);
         if (state.streak > state.bestStreak) {
           state.bestStreak = state.streak;
           writeStorage(flowBestKey, String(state.bestStreak));
@@ -752,7 +875,11 @@ export default apiInitializer((api) => {
       } else {
         state.mistakeTokens.add(tokenIndexAtOffset(lengths, index));
         state.streak = 0;
-        state.flowPower = Math.max(0, state.flowPower * .78 - 7);
+        state.flowPower = mistakePower(state.flowPower);
+        if (state.cleanRows) {
+          state.cleanRows = 0;
+          setCleanChip(document.getElementById(modalId), 0);
+        }
       }
       state.lastInputAt = inputAt;
       feedback.push({ index, char, correct });
@@ -769,7 +896,7 @@ export default apiInitializer((api) => {
     renderText();
     renderStats();
     feedback.forEach(triggerKeystrokeFeedback);
-    completedRows.forEach(celebratePerfectRow);
+    completedRows.forEach((row) => celebratePerfectRow(row));
     const milestone = speedMilestone(wpm(), state.elapsed);
     if (milestone > reachedSpeed) {
       reachedSpeed = milestone;
@@ -859,7 +986,7 @@ export default apiInitializer((api) => {
       event.preventDefault();
       state.typed = state.typed.slice(0, -1);
       state.streak = 0;
-      state.flowPower = Math.max(0, state.flowPower - 9);
+      state.flowPower = backspacePower(state.flowPower);
       renderText();
       renderStats();
       return;
@@ -929,7 +1056,7 @@ export default apiInitializer((api) => {
       <p class="${NS}-modal__mobile-note">${escape(t("mobile_note", "Typing practice needs a physical keyboard. Open this page on a computer."))}</p>
       <div class="${NS}-modal__stage">
       <div class="${NS}-modal__live"><div class="${NS}-modal__live-clock"><strong data-countdown>${state.duration}</strong><span>${escape(t("seconds", "sec"))}</span></div><div class="${NS}-modal__stat"><strong data-wpm>0</strong><span>${escape(t("wpm", "WPM"))}</span></div><div class="${NS}-modal__stat"><strong data-accuracy>100%</strong><span>${escape(t("accuracy", "accuracy"))}</span></div><span class="${NS}-sr-only"><b data-errors>0</b> ${escape(t("errors", "errors"))} · <b data-time></b> · ${escape(t("best", "best"))} <b data-best></b></span>
-      <div class="${NS}-modal__flow-meta"><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span aria-hidden="true">·</span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div></div>
+      <div class="${NS}-modal__flow-meta"><span class="${NS}-modal__clean-chip" data-clean-chip aria-hidden="true"></span><span>${escape(t("flow", "flow"))} <b data-flow>×0</b></span><span aria-hidden="true">·</span><span>${escape(t("flow_best", "best"))} <b data-flow-best>×${state.bestStreak}</b></span><span class="${NS}-modal__space-key" data-space-key>${escape(t("space_key", "SPACE"))}</span></div></div>
       <div class="${NS}-modal__flow-rail" data-flow-rail><div class="${NS}-modal__flow-track" data-flow-track role="progressbar" aria-label="${escape(t("flow_meter", "Flow meter"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-flow-meter></i><span data-space-wave></span></div><span class="${NS}-modal__meter-head" data-meter-head aria-hidden="true"></span></div>
       <div class="${NS}-modal__board"><span class="${NS}-modal__cursor" data-cursor data-ready="false" aria-hidden="true"></span><div class="${NS}-modal__text" tabindex="0" role="textbox" aria-readonly="true" aria-label="${escape(t("hint", "Type the text above. Backspace works."))}"></div>
       <div class="${NS}-modal__result" data-result data-open="false" role="region" aria-labelledby="${modalId}-result-title" hidden>

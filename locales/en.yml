@@ -48,6 +48,7 @@ en:
     effect_space: "Space feedback"
     effect_space_description: "Space key lift, and a pulse along the meter after each finished word."
     perfect_row: "Perfect row"
+    clean_rows: "%{count} clean rows"
     overdrive: "Overdrive"
     tab_practice: "Practice"
     tab_stats: "My stats"
