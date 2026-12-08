@@ -1827,6 +1827,311 @@ body.ig-desktop-app .moaclab-typing-board {
   .moaclab-typing-modal__result-metrics strong { font-size: 48px; }
 }
 
+// 3.5.0 手感：键帽黄块状光标、8px 能量条、无错行扫光、持续光波和过载光束。
+// 黄色取自 VI 3.0 键帽黄，浅色和深色主题下都用同一组，光标上的字母固定深色。
+.moaclab-typing-modal {
+  --typing-power: #fdbf4d;
+  --typing-power-deep: #f5a524;
+  --typing-power-ink: #9a6400;
+}
+
+.moaclab-typing-modal__text {
+  position: relative;
+  z-index: 1;
+}
+
+.moaclab-typing-modal__cursor {
+  background: var(--typing-power);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--typing-power-deep) 35%, transparent),
+    0 0 14px color-mix(in srgb, var(--typing-power) 55%, transparent);
+  height: calc(var(--cursor-h, 0px) - 6px);
+  transform: translate3d(var(--cursor-x, 0px), calc(var(--cursor-y, 0px) + 3px), 0);
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    width 120ms ease-out,
+    opacity 160ms ease-out;
+  width: max(10px, var(--cursor-w, 0px));
+  z-index: 0;
+}
+
+.moaclab-typing-modal__char.is-current {
+  color: #1d1d1f;
+}
+
+.moaclab-typing-modal__word.is-active .moaclab-typing-modal__hanzi {
+  background: color-mix(in srgb, var(--typing-power) 30%, transparent);
+  border-radius: 6px;
+  margin-left: -6px;
+  padding: 0 6px;
+  width: fit-content;
+}
+
+// Combo: a large number on the right of the live row that jolts on each gain.
+.moaclab-typing-modal__flow-meta [data-flow] {
+  color: var(--typing-power-ink);
+  display: inline-block;
+  font: 700 24px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  transform-origin: 80% 70%;
+}
+
+.moaclab-typing-modal.is-flow-hot .moaclab-typing-modal__flow-meta [data-flow] {
+  color: var(--typing-power-ink);
+}
+
+.moaclab-typing-modal__clean-chip {
+  background: color-mix(in srgb, var(--typing-power) 32%, transparent);
+  border-radius: 999px;
+  color: var(--typing-power-ink);
+  font: 600 12px/20px var(--typing-ui-font);
+  opacity: 0;
+  padding: 0 8px;
+  transform: translateY(4px);
+  transition: opacity 200ms ease-out, transform 200ms ease-out;
+  white-space: nowrap;
+}
+
+.moaclab-typing-modal__clean-chip.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+// Energy meter: 8px, key-cap yellow, swells on every hit.
+.moaclab-typing-modal__flow-track {
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--typing-power) 8%, transparent),
+    color-mix(in srgb, var(--typing-power) 20%, transparent),
+    color-mix(in srgb, var(--typing-power) 8%, transparent));
+  height: 8px;
+  overflow: visible;
+  transition: height 240ms ease-out, filter 240ms ease-out, box-shadow 240ms ease-out;
+}
+
+.moaclab-typing-modal__flow-track > i {
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--typing-power) 45%, transparent),
+    var(--typing-power) 45%,
+    var(--typing-power-deep));
+  background-size: 100% 100%;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--typing-power) 55%, transparent);
+  transition: transform 360ms linear;
+}
+
+.moaclab-typing-modal__flow-track > span {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 85%), transparent);
+}
+
+.moaclab-typing-modal__flow-rail::before {
+  background: var(--typing-power);
+  filter: blur(10px);
+  height: 12px;
+  top: -2px;
+}
+
+.moaclab-typing-modal__meter-head {
+  box-shadow:
+    0 0 0 2px var(--typing-power-deep),
+    0 0 10px 2px color-mix(in srgb, var(--typing-power) 80%, transparent),
+    0 0 24px 4px color-mix(in srgb, var(--typing-power) 40%, transparent);
+  height: 8px;
+  width: 8px;
+}
+
+.moaclab-typing-modal.is-flow-hot .moaclab-typing-modal__flow-track > i {
+  animation: moaclab-typing-power-sheen 1.6s linear infinite;
+  background-image:
+    linear-gradient(90deg, transparent, rgb(255 255 255 / 55%), transparent),
+    linear-gradient(90deg, color-mix(in srgb, var(--typing-power) 45%, transparent), var(--typing-power) 45%, var(--typing-power-deep));
+  background-repeat: no-repeat;
+  background-size: 30% 100%, 100% 100%;
+}
+
+.moaclab-typing-modal.is-flow-sustain .moaclab-typing-modal__flow-track {
+  box-shadow:
+    0 0 20px color-mix(in srgb, var(--typing-power) 40%, transparent),
+    0 12px 36px color-mix(in srgb, var(--typing-power-deep) 25%, transparent);
+  filter: saturate(1.2) brightness(1.06);
+}
+
+.moaclab-typing-modal.is-flow-sustain .moaclab-typing-modal__flow-track > i {
+  animation: moaclab-typing-power-sheen 1.6s linear infinite, moaclab-typing-power-breathe 1.8s ease-in-out infinite;
+}
+
+.moaclab-typing-modal.is-overdrive {
+  .moaclab-typing-modal__flow-track {
+    box-shadow:
+      0 0 24px color-mix(in srgb, var(--typing-power) 70%, transparent),
+      0 0 58px color-mix(in srgb, var(--typing-power-deep) 45%, transparent),
+      0 18px 48px color-mix(in srgb, var(--typing-power) 35%, transparent);
+    filter: saturate(1.35) brightness(1.1);
+    height: 12px;
+  }
+
+  .moaclab-typing-modal__flow-rail::before {
+    filter: blur(12px);
+    height: 16px;
+    opacity: .8;
+  }
+  .moaclab-typing-modal__meter-head {
+    animation: moaclab-typing-power-head 900ms ease-in-out infinite;
+  }
+}
+
+@keyframes moaclab-typing-power-head {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--typing-power-deep),
+      0 0 14px 4px color-mix(in srgb, var(--typing-power) 85%, transparent),
+      0 0 34px 8px color-mix(in srgb, var(--typing-power) 45%, transparent);
+  }
+}
+
+@keyframes moaclab-typing-power-sheen {
+  from { background-position: -30% 0, 0 0; }
+  to { background-position: 130% 0, 0 0; }
+}
+
+@keyframes moaclab-typing-power-breathe {
+  50% {
+    box-shadow: 0 0 30px color-mix(in srgb, var(--typing-power-deep) 80%, transparent);
+    filter: brightness(1.15);
+  }
+}
+
+.moaclab-typing-modal__impact-layer i {
+  background: linear-gradient(90deg, var(--typing-power-deep), #ffe7a8);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--typing-power) 70%, transparent),
+    0 0 24px color-mix(in srgb, var(--typing-power) 40%, transparent);
+}
+
+.moaclab-typing-modal__float-label {
+  color: var(--typing-power-ink);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--typing-power) 60%, transparent);
+}
+
+// Clean row: a band of light runs across the finished row, and a glow washes
+// down from the meter over the words. Overdrive adds a slanted flash and
+// beams thrown from the meter across the stage.
+.moaclab-typing-modal__impact-layer > span {
+  pointer-events: none;
+  position: absolute;
+}
+
+.moaclab-typing-modal__impact-layer .moaclab-typing-modal__row-band {
+  background: linear-gradient(90deg,
+    transparent,
+    color-mix(in srgb, var(--typing-power) 40%, transparent) 45%,
+    rgb(255 236 180 / 70%) 50%,
+    color-mix(in srgb, var(--typing-power) 40%, transparent) 55%,
+    transparent) no-repeat;
+  background-size: 40% 100%;
+  border-radius: 10px;
+  box-shadow: none;
+  height: auto;
+  transform-origin: center;
+  width: auto;
+}
+
+.moaclab-typing-modal__impact-layer .moaclab-typing-modal__wave {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  height: auto;
+  inset: var(--wave-top, 0) 0 0;
+  width: auto;
+}
+
+.moaclab-typing-modal__wave::before,
+.moaclab-typing-modal__wave::after {
+  content: "";
+  left: -8%;
+  opacity: 0;
+  position: absolute;
+  width: 116%;
+}
+
+.moaclab-typing-modal__wave::before {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--typing-power) 75%, transparent) 40%, rgb(255 240 190 / 90%) 50%, color-mix(in srgb, var(--typing-power) 75%, transparent) 60%, transparent);
+  border-radius: 9px;
+  filter: blur(1px);
+  height: 10px;
+  top: -1px;
+  animation: moaclab-typing-wave-sweep 860ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.moaclab-typing-modal__wave::after {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--typing-power) 26%, transparent), color-mix(in srgb, var(--typing-power) 8%, transparent) 40%, transparent 75%);
+  bottom: 0;
+  left: 0;
+  top: 9px;
+  transform-origin: top;
+  width: 100%;
+  animation: moaclab-typing-wave-drop 860ms ease-out forwards;
+}
+
+.moaclab-typing-modal__wave.is-big::before {
+  height: 14px;
+  animation-duration: 1120ms;
+}
+
+.moaclab-typing-modal__wave.is-big::after {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--typing-power) 38%, transparent), color-mix(in srgb, var(--typing-power-deep) 14%, transparent) 34%, transparent 72%);
+  animation-duration: 1120ms;
+}
+
+.moaclab-typing-modal__impact-layer .moaclab-typing-modal__flash {
+  background: linear-gradient(112deg, transparent, color-mix(in srgb, var(--typing-power) 30%, transparent) 46%, rgb(255 245 210 / 40%) 50%, transparent 58%);
+  border-radius: 0;
+  box-shadow: none;
+  height: auto;
+  inset: 0;
+  width: auto;
+  animation: moaclab-typing-flash 780ms ease-out 110ms both;
+}
+
+.moaclab-typing-modal__impact-layer .moaclab-typing-modal__beam {
+  background: linear-gradient(90deg, transparent, #ffe7a8, var(--typing-power-deep), transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--typing-power) 70%, transparent);
+  height: 3px;
+  margin-left: -80px;
+  transform-origin: center;
+  width: min(18vw, 160px);
+}
+
+.moaclab-typing-modal__live.is-quake > *,
+.moaclab-typing-modal__flow-meta [data-flow].is-quake {
+  animation: moaclab-typing-label-quake 300ms cubic-bezier(0.2, 0.02, 0.18, 1.58);
+}
+
+.moaclab-typing-modal__live.is-quake > :nth-child(2) { animation-delay: 26ms; }
+.moaclab-typing-modal__live.is-quake > :nth-child(3) { animation-delay: 52ms; }
+.moaclab-typing-modal__live.is-quake > :nth-child(5) { animation-delay: 78ms; }
+
+@keyframes moaclab-typing-wave-sweep {
+  from { opacity: 0; transform: translateX(-100%) scaleX(.3); }
+  25% { opacity: 1; }
+  to { opacity: 0; transform: translateX(100%) scaleX(1); }
+}
+
+@keyframes moaclab-typing-wave-drop {
+  from { opacity: 0; transform: scaleY(.3); }
+  30% { opacity: 1; }
+  to { opacity: 0; transform: scaleY(1.1); }
+}
+
+@keyframes moaclab-typing-flash {
+  from { opacity: 0; transform: translateX(-40%) skewX(-10deg); }
+  30% { opacity: 1; }
+  to { opacity: 0; transform: translateX(40%) skewX(-10deg); }
+}
+
+@keyframes moaclab-typing-label-quake {
+  30% { transform: scale(1.28) rotate(-4deg); }
+  60% { transform: scale(.96) rotate(3deg); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .moaclab-typing-modal *,
   .moaclab-typing-modal *::before,

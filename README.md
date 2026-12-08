@@ -2,6 +2,16 @@
 
 一个安装到 Discourse 的 Theme Component，通过 `/typing` 进入打字练习页面。页面路由由轻量配套插件 `discourse-moaclab-tools` 注册；侧栏入口默认不自动添加，可通过组件开关或 Discourse 后台导航菜单维护。
 
+## 3.5.0
+
+参考节奏型打字的敲击手感重做反馈 / Reworked keystroke feedback after rhythm-typing games:
+
+- **键帽黄块状光标**：从 4px 竖线改回块状，颜色取 VI 3.0 的键帽黄 #FDBF4D，带光晕，光标上的字母保持深色；当前词的汉字加淡黄底块。/ Key-cap yellow block cursor; the current word's hanzi gets a soft yellow chip.
+- **能量条**：3px 气势线改成 8px 能量条。敲对一个字母加 1.95，敲错按比例扣（×0.915−0.9），退格扣得更多，停手 0.2 秒后回落；每敲一下变粗变亮。92 以上持续发光并呼吸，每 8 下扫过一道光波；98 进入「气势全开」，能量条加粗到 12。/ 8px energy meter with fixed gain per key, proportional loss on mistakes, swell on every hit, sustain glow and waves above 92, overdrive at 98.
+- **无错特效**：打完一整行没有错，一道光扫过这一行，下方泛起光，数据行依次抖动，右侧出现「完美一行」；连续两行以上无错显示「连续 N 行无错」，并触发过载：斜向闪光加十几道光束从能量条飞散。/ Clean-row light band and wash; two or more clean rows in a row trigger an overdrive burst with a flash and beams.
+- **连击数字**：右侧 ×N 放大到 24px，每涨一次抖一下。/ Larger combo count that jolts on each gain.
+- 全部跟随「气势加成」效果开关，系统开启减少动态效果时关闭。/ All follow the Flow boost effect switch and reduced-motion.
+
 ## 3.4.0
 
 排行榜改版，游客也能上榜（需要服务端插件 `discourse-moaclab-tools` 1.11.0）：
